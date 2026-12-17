@@ -21,7 +21,7 @@ public class SheetWeaveTest {
     }
     @Test public void roundTripNestedStylesLoopsMergesAndBranches() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        SheetWeave.create().templateResource("sales.sw.html").stylesheetResource("sales.scss")
+        SheetWeave.create().templateResource("sales.sw.xml").stylesheetResource("sales.scss")
             .bind("orders", Arrays.asList(order("A", "12345.67", true), order("hidden", "9", false), order("B", "100", true)))
             .bind("showNote", true).bind("note", "已复核").writeTo(out);
         String sheet = part(out.toByteArray(), "worksheets/sheet1.xml");
@@ -107,19 +107,19 @@ public class SheetWeaveTest {
         fails(wrap("<table><tr><td>A</td><td rowspan='2'>B</td></tr><tr><td colspan='2'>bad</td></tr></table>"), "Overlapping");
     }
     @Test public void rejectsCellDeletion() {
-        fails(wrap("<table><tr><td sw:if='false'>bad</td></tr></table>"), "Unsupported attribute");
+        fails(wrap("<table><tr><td sw:if='false'>bad</td></tr></table>"), "sw:if");
     }
     @Test public void rejectsUnknownField() {
         fails(wrap("<sw:text sw:value='typo'/>"), "Unknown property");
     }
     @Test public void rejectsUnknownElements() {
-        fails(wrap("<script/>"), "Unknown element");
+        fails(wrap("<script/>"), "script");
     }
     @Test public void rejectsExcessNumericPrecision() {
         fails(wrap("<sw:text sw:value='1234567890123456'/>"), "15 significant digits");
     }
     @Test public void rejectsExcelBounds() {
-        fails(wrap("<table><tr><td colspan='16385'>bad</td></tr></table>"), "Invalid colspan");
+        fails(wrap("<table><tr><td colspan='16385'>bad</td></tr></table>"), "16385");
     }
     @Test public void doesNotCloseCallerStream() throws Exception {
         final boolean[] closed = {false};
@@ -146,5 +146,39 @@ public class SheetWeaveTest {
         byte[] bytes = SheetWeave.create().template(wrap("<table><tr><td rowspan='3'>A</td></tr></table><sw:text>After</sw:text>")).build();
         String xml=part(bytes,"worksheets/sheet1.xml");
         assertTrue(xml.contains("r='A4'") && xml.contains(">After<"));
+    }
+
+    @Test public void rejectsInvalidStructureBeforeStreaming() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Iterable<Integer> data = () -> { throw new AssertionError("cursor opened"); };
+        String body = "<table><tr sw:each='i : items'><td/></tr></table>\n"
+            + "<table sw:if='false'><td/></table>";
+        try {
+            SheetWeave.create().mode(SheetWeave.Mode.STREAMING).bind("items", data)
+                .template(wrap(body)).writeTo(out);
+            fail();
+        } catch (SheetWeaveException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("line 2, column "));
+            assertEquals(0, out.size());
+        }
+    }
+
+    @Test public void schemaChecksConstraintsWithoutData() {
+        for (String body : Arrays.asList("<table><tr sw:each='orders'/></table>",
+                "<sw:text><sw:out/></sw:text>", "<sw:text span='0'/>",
+                "<sw:text><sw:choose><sw:otherwise/></sw:choose></sw:text>",
+                "<table><tr><td rowspan='1048577'/></tr></table>")) {
+            fails(wrap(body), "Invalid XML template at line");
+        }
+        SheetWeave.create().template(wrap("<table><tr sw:each='item : orders'><td sw:value='item.id'/></tr></table>"))
+            .validateTemplate();
+    }
+
+    @Test public void bundledSchemaWorksOfflineWithAlternatePrefix() throws Exception {
+        String xml = wrap("<sw:text sw:value='title'/>").replace("sw:", "r:").replace("xmlns:sw=", "xmlns:r=")
+            .replace("<r:workbook ", "<r:workbook xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' "
+                + "xsi:schemaLocation='urn:sheetweave file:///nonexistent.xsd' ");
+        byte[] result = SheetWeave.create().template(xml).bind("title", "Offline").build();
+        assertTrue(part(result, "worksheets/sheet1.xml").contains(">Offline<"));
     }
 }

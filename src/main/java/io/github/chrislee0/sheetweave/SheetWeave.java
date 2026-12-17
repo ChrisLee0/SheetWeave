@@ -6,7 +6,10 @@ import java.util.*;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.*;
 import org.w3c.dom.*;
-import org.xml.sax.InputSource;
+import org.xml.sax.*;
+import org.xml.sax.helpers.DefaultHandler;
+import javax.xml.validation.*;
+import javax.xml.transform.stream.StreamSource;
 
 
 /** Entry point. Builders are not thread-safe; each build creates an independent workbook. */
@@ -39,11 +42,31 @@ public final class SheetWeave {
         else render(output);
     }
 
-    private void render(OutputStream output) throws IOException {
+    private static final class Grammar {
+        static final Schema SCHEMA = load();
+        private static Schema load() {
+            SchemaFactory factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
+            try (InputStream in = SheetWeave.class.getResourceAsStream("/sheetweave.xsd")) {
+                if (in == null) throw new IllegalStateException("Missing sheetweave.xsd on classpath");
+                factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+                factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+                return factory.newSchema(new StreamSource(in));
+            } catch (IOException | SAXException e) {
+                throw new IllegalStateException("Cannot load bundled sheetweave.xsd", e);
+            }
+        }
+    }
+
+    /** Check template structure without opening the data source or creating a workbook. */
+    public void validateTemplate() { parseTemplate(); }
+
+    private Document parseTemplate() {
         if (template == null) throw new SheetWeaveException("A template is required");
         Document document;
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            factory.setSchema(Grammar.SCHEMA);
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
             factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
@@ -52,8 +75,32 @@ public final class SheetWeave {
             factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
             factory.setXIncludeAware(false);
             factory.setExpandEntityReferences(false);
-            document = factory.newDocumentBuilder().parse(new InputSource(new StringReader(template)));
+            DocumentBuilder builder = factory.newDocumentBuilder();
+            builder.setErrorHandler(new DefaultHandler() {
+                @Override public void error(SAXParseException e) throws SAXException { throw e; }
+                @Override public void fatalError(SAXParseException e) throws SAXException { throw e; }
+            });
+            document = builder.parse(new InputSource(new StringReader(template)));
+        } catch (SAXParseException e) {
+            throw new SheetWeaveException("Invalid XML template at line " + e.getLineNumber()
+                + ", column " + e.getColumnNumber() + ": " + e.getMessage(), e);
         } catch (Exception ex) { throw new SheetWeaveException("Invalid XML template: " + ex.getMessage(), ex); }
+        // The renderer and selectors use canonical sw: names regardless of XML prefix.
+        NodeList elements = document.getElementsByTagNameNS("*", "*");
+        for (int i=0; i<elements.getLength(); i++) {
+            Node node = elements.item(i);
+            if ("urn:sheetweave".equals(node.getNamespaceURI())) node.setPrefix("sw");
+            NamedNodeMap attrs = node.getAttributes();
+            for (int j=0; j<attrs.getLength(); j++) {
+                Node attr = attrs.item(j);
+                if ("urn:sheetweave".equals(attr.getNamespaceURI())) attr.setPrefix("sw");
+            }
+        }
+        return document;
+    }
+
+    private void render(OutputStream output) throws IOException {
+        Document document = parseTemplate();
         try (XlsxWriter workbook = new XlsxWriter(output)) {
             new TemplateRenderer(workbook, stylesheet).render(document.getDocumentElement(), new HashMap<>(model));
         } catch (UncheckedIOException e) { throw e.getCause(); }

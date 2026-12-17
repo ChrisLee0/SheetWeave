@@ -31,10 +31,20 @@ The GitHub Actions workflow tests Java 8, 17 and 21. Compiler release is 8, incl
 
 Put templates and styles in your application's `src/main/resources/reports/`:
 
-**sales.sw.html** — XML-well-formed HTML-style syntax (closing tags required):
+### XML validation and editor completion / 模板约束与提示
+
+Use `.sw.xml` with an XML-aware editor. Copy [sheetweave.xsd](src/main/resources/sheetweave.xsd) next to your template and add the following namespace and schema location. Paths are relative to the template. The [working sample](src/test/resources/sales.sw.xml) points to the schema in this repository.
+
+在 IntelliJ IDEA 中按 XML 打开模板。将光标放在 `<tr ` 后或 `<tr>` 内输入 `<` 后调用代码补全，分别查看属性或子元素。若编辑器无法解析命名空间，可把 `urn:sheetweave` 映射到本地 XSD。旧文件仍可加载，使用 .html 后缀时编辑器可能按 HTML 解析。
+
+The bundled schema runs before rendering in both modes. No external schema is fetched. To check structure without binding data, call `SheetWeave.create().templateResource("reports/sales.sw.xml").validateTemplate();`. Errors include line and column. Expressions, model properties, overlapping spans and final row counts require rendering. XSD cannot suggest Java model fields. Templates must declare the correct namespace. Unknown elements, malformed loops, invalid nesting and missing required attributes now fail even in hidden blocks.
+
+**sales.sw.xml** — XML-well-formed HTML-style syntax (closing tags required):
 
 ```html
-<sw:workbook xmlns:sw="urn:sheetweave">
+<sw:workbook xmlns:sw="urn:sheetweave"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xsi:schemaLocation="urn:sheetweave sheetweave.xsd">
     <sw:sheet name="销售报表" widths="24,18" class="report">
         <sw:text span="2" class="title" height="30">销售报表</sw:text>
         <sw:spacer rows="1" />
@@ -90,7 +100,7 @@ order.put("amount", new BigDecimal("12345.67"));
 
 try (OutputStream output = Files.newOutputStream(Paths.get("sales.xlsx"))) {
     SheetWeave.create()
-        .templateResource("reports/sales.sw.html")
+        .templateResource("reports/sales.sw.xml")
         .stylesheetResource("reports/sales.scss")
         .bind("orders", Arrays.asList(order))
         .bind("showNote", true)
@@ -109,7 +119,7 @@ STREAMING writes each completed row forward. Neither mode closes the caller’s 
 
 ```java
 SheetWeave.create().mode(SheetWeave.Mode.STREAMING)
-    .templateResource("sales.sw.html").stylesheetResource("sales.scss")
+    .templateResource("sales.sw.xml").stylesheetResource("sales.scss")
     .bind("orders", cursor).bind("showNote", true).bind("note", "已复核")
     .writeTo(output);
 ```

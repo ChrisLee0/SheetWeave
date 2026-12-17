@@ -5,7 +5,7 @@ import java.math.*;
 import java.util.*;
 import org.w3c.dom.*;
 
-/** In-memory, top-to-bottom renderer. Layout is validated before bytes reach the output stream. */
+/** Forward-only renderer for schema-validated templates. */
 final class TemplateRenderer {
     private final XlsxWriter workbook;
     private final Stylesheet stylesheet;
@@ -13,29 +13,10 @@ final class TemplateRenderer {
     private int rowIndex;
     private final int[] until = new int[16384];
     private int tableEnd;
-    private static final Map<String, Set<String>> ATTRIBUTES = new HashMap<String, Set<String>>();
-    static {
-        allow("sw:workbook", "xmlns:sw");
-        allow("sw:sheet", "name", "widths", "freeze-rows", "freeze-cols");
-        allow("sw:text", "span", "height", "sw:value", "sw:if");
-        allow("sw:spacer", "rows", "sw:if");
-        allow("table", "sw:if");
-        allow("thead", "sw:if"); allow("tbody", "sw:if"); allow("tfoot", "sw:if");
-        allow("tr", "sw:each", "sw:index", "sw:if", "height");
-        allow("td", "sw:value", "rowspan", "colspan");
-        allow("th", "sw:value", "rowspan", "colspan");
-        allow("sw:choose"); allow("sw:when", "test"); allow("sw:otherwise");
-        allow("sw:out", "value");
-    }
-    private static void allow(String tag, String... extra) {
-        Set<String> values = new HashSet<String>(Arrays.asList(extra));
-        values.add("class"); values.add("id"); ATTRIBUTES.put(tag, values);
-    }
     TemplateRenderer(XlsxWriter workbook, Stylesheet stylesheet) {
         this.workbook = workbook; this.stylesheet = stylesheet;
     }
     void render(Element root, Map<String, Object> model) {
-        validate(root);
         require(root.getTagName().equals("sw:workbook"), "Root must be sw:workbook");
         StyleNode rootStyle = node(root, null);
         for (Element element : children(root)) {
@@ -169,14 +150,6 @@ final class TemplateRenderer {
             }
         }
         return result.toString();
-    }
-    private void validate(Element element) {
-        Set<String> allowed = ATTRIBUTES.get(element.getTagName());
-        require(allowed != null, "Unknown element: " + element.getTagName());
-        NamedNodeMap attributes = element.getAttributes();
-        for (int i = 0; i < attributes.getLength(); i++)
-            require(allowed.contains(attributes.item(i).getNodeName()), "Unsupported attribute " + attributes.item(i).getNodeName() + " on " + element.getTagName());
-        for (Element child : children(element)) validate(child);
     }
     private boolean visible(Element element, Map<String, Object> model) {
         return !element.hasAttribute("sw:if") || Expressions.test(element.getAttribute("sw:if"), model);
