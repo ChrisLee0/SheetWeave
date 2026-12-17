@@ -7,7 +7,7 @@ import javax.xml.XMLConstants;
 import javax.xml.parsers.*;
 import org.w3c.dom.*;
 import org.xml.sax.InputSource;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
 
 /** Entry point. Builders are not thread-safe; each build creates an independent workbook. */
 public final class SheetWeave {
@@ -22,8 +22,24 @@ public final class SheetWeave {
     public SheetWeave stylesheetResource(String name) throws IOException { return stylesheet(resource(name)); }
     public SheetWeave bind(String name, Object value) { model.put(Objects.requireNonNull(name, "name"), value); return this; }
 
-    /** Caller owns and must close the returned workbook. */
-    public XSSFWorkbook build() {
+    public enum Mode { MEMORY, STREAMING }
+    private Mode mode = Mode.MEMORY;
+    public SheetWeave mode(Mode value) { mode = Objects.requireNonNull(value); return this; }
+
+    /** Materialize a reusable XLSX snapshot. */
+    public byte[] build() {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try { render(buffer); } catch (IOException e) { throw new UncheckedIOException(e); }
+        return buffer.toByteArray();
+    }
+
+    public void writeTo(OutputStream output) throws IOException {
+        Objects.requireNonNull(output);
+        if (mode == Mode.MEMORY) output.write(build());
+        else render(output);
+    }
+
+    private void render(OutputStream output) throws IOException {
         if (template == null) throw new SheetWeaveException("A template is required");
         Document document;
         try {
@@ -38,19 +54,9 @@ public final class SheetWeave {
             factory.setExpandEntityReferences(false);
             document = factory.newDocumentBuilder().parse(new InputSource(new StringReader(template)));
         } catch (Exception ex) { throw new SheetWeaveException("Invalid XML template: " + ex.getMessage(), ex); }
-        XSSFWorkbook workbook = new XSSFWorkbook();
-        try {
-            new TemplateRenderer(workbook, stylesheet).render(document.getDocumentElement(), new HashMap<String, Object>(model));
-            return workbook;
-        } catch (RuntimeException ex) {
-            try { workbook.close(); } catch (IOException close) { ex.addSuppressed(close); }
-            throw ex;
-        }
-    }
-    /** Writes XLSX without closing the caller's output stream. */
-    public void writeTo(OutputStream output) throws IOException {
-        Objects.requireNonNull(output, "output");
-        try (XSSFWorkbook workbook = build()) { workbook.write(output); }
+        try (XlsxWriter workbook = new XlsxWriter(output)) {
+            new TemplateRenderer(workbook, stylesheet).render(document.getDocumentElement(), new HashMap<>(model));
+        } catch (UncheckedIOException e) { throw e.getCause(); }
     }
     private static String resource(String name) throws IOException {
         String path = name.startsWith("/") ? name.substring(1) : name;

@@ -2,26 +2,21 @@ package io.github.chrislee0.sheetweave;
 
 import java.lang.reflect.Array;
 import java.math.*;
-import java.time.*;
 import java.util.*;
 import org.w3c.dom.*;
-import org.apache.poi.ss.usermodel.*;
-import org.apache.poi.ss.util.CellRangeAddress;
-import org.apache.poi.xssf.usermodel.*;
 
 /** In-memory, top-to-bottom renderer. Layout is validated before bytes reach the output stream. */
 final class TemplateRenderer {
-    private final XSSFWorkbook workbook;
+    private final XlsxWriter workbook;
     private final Stylesheet stylesheet;
-    private final PoiStyles styles;
-    private XSSFSheet sheet;
+    private XlsxWriter.Sheet sheet;
     private int rowIndex;
-    private final Set<Long> occupied = new HashSet<Long>();
+    private final int[] until = new int[16384];
     private int tableEnd;
     private static final Map<String, Set<String>> ATTRIBUTES = new HashMap<String, Set<String>>();
     static {
         allow("sw:workbook", "xmlns:sw");
-        allow("sw:sheet", "name", "widths", "freeze-rows");
+        allow("sw:sheet", "name", "widths", "freeze-rows", "freeze-cols");
         allow("sw:text", "span", "height", "sw:value", "sw:if");
         allow("sw:spacer", "rows", "sw:if");
         allow("table", "sw:if");
@@ -36,8 +31,8 @@ final class TemplateRenderer {
         Set<String> values = new HashSet<String>(Arrays.asList(extra));
         values.add("class"); values.add("id"); ATTRIBUTES.put(tag, values);
     }
-    TemplateRenderer(XSSFWorkbook workbook, Stylesheet stylesheet) {
-        this.workbook = workbook; this.stylesheet = stylesheet; this.styles = new PoiStyles(workbook);
+    TemplateRenderer(XlsxWriter workbook, Stylesheet stylesheet) {
+        this.workbook = workbook; this.stylesheet = stylesheet;
     }
     void render(Element root, Map<String, Object> model) {
         validate(root);
@@ -47,16 +42,17 @@ final class TemplateRenderer {
             require(element.getTagName().equals("sw:sheet"), "workbook only accepts sw:sheet");
             String name = element.getAttribute("name");
             require(!name.isEmpty(), "Sheet name is required");
-            sheet = workbook.createSheet(name); rowIndex = 0;
+            sheet = workbook.sheet(name); rowIndex = 0;
             if (element.hasAttribute("widths")) {
                 String[] widths = element.getAttribute("widths").split(",", -1);
                 require(widths.length <= 16384, "Too many columns");
                 for (int i = 0; i < widths.length; i++) {
                     double width = Double.parseDouble(widths[i].trim());
                     require(Double.isFinite(width) && width > 0 && width <= 255, "Widths must be > 0 and <= 255 characters");
-                    sheet.setColumnWidth(i, (int) Math.round(width * 256));
+                    sheet.width(width);
                 }
             }
+            sheet.freeze(integer(element, "freeze-cols", 0, 16383), integer(element, "freeze-rows", 0, 1048575));
             StyleNode sheetStyle = node(element, rootStyle);
             for (Element block : children(element)) {
                 if (!visible(block, model)) continue;
@@ -71,15 +67,11 @@ final class TemplateRenderer {
                 }
                 require(rowIndex <= 1048576, "Excel row limit exceeded");
             }
-            if (element.hasAttribute("freeze-rows")) {
-                int freeze = integer(element, "freeze-rows", 1, 1048575);
-                sheet.createFreezePane(0, freeze);
-            }
         }
         require(workbook.getNumberOfSheets() > 0, "At least one sheet is required");
     }
     private void table(Element table, Map<String, Object> model, StyleNode parent) {
-        occupied.clear(); tableEnd = rowIndex;
+        Arrays.fill(until, 0); tableEnd = rowIndex;
         rows(table, model, node(table, parent));
         rowIndex = Math.max(rowIndex, tableEnd);
     }
@@ -127,52 +119,29 @@ final class TemplateRenderer {
         int column = 0;
         for (Element cell : children(element)) {
             require(cell.getTagName().equals("td") || cell.getTagName().equals("th"), "Rows only accept td/th");
-            while (occupied.contains(key(rowIndex, column))) column++;
+            while (column < until.length && until[column] > rowIndex) column++;
             int rowSpan = integer(cell, "rowspan", 1, 1048576);
             int colSpan = integer(cell, "colspan", 1, 16384);
             require((long) rowIndex + rowSpan <= 1048576 && (long) column + colSpan <= 16384, "Cell exceeds Excel limits");
             require((long) rowSpan * colSpan <= 1000000, "Merged area exceeds safety limit of 1000000 cells");
-            for (int r = rowIndex; r < rowIndex + rowSpan; r++)
-                for (int c = column; c < column + colSpan; c++)
-                    require(occupied.add(key(r, c)), "Overlapping rowspan/colspan at row " + (r + 1) + ", column " + (c + 1));
+            for (int c = column; c < column + colSpan; c++) {
+                require(until[c] <= rowIndex, "Overlapping rowspan/colspan");
+                until[c] = rowIndex + rowSpan;
+            }
             writeCell(cell, model, node(cell, rowStyle), rowIndex, column, rowSpan, colSpan);
             column += colSpan; tableEnd = Math.max(tableEnd, rowIndex + rowSpan);
         }
         height(element, rowIndex);
-        final int completedRow = rowIndex++;
-        // Retain only reservations for future rows.
-        occupied.removeIf(k -> (k >>> 14) <= completedRow);
+        rowIndex++;
     }
     private void writeCell(Element element, Map<String, Object> model, StyleNode node, int row, int col, int rows, int cols) {
         require(row < 1048576, "Excel row limit exceeded");
-        XSSFCellStyle style = styles.get(stylesheet.resolve(node));
-        for (int r = row; r < row + rows; r++) {
-            XSSFRow target = sheet.getRow(r);
-            if (target == null) target = sheet.createRow(r);
-            for (int c = col; c < col + cols; c++) target.createCell(c).setCellStyle(style);
-        }
-        XSSFCell target = sheet.getRow(row).getCell(col);
         Object value;
         if (element.hasAttribute("sw:value")) {
             require(children(element).isEmpty() && element.getTextContent().trim().isEmpty(), "sw:value cannot be combined with cell content");
             value = Expressions.value(element.getAttribute("sw:value"), model);
         } else value = content(element, model).trim();
-        if (value == null) target.setBlank();
-        else if (value instanceof Boolean) target.setCellValue((Boolean) value);
-        else if (value instanceof Number) {
-            BigDecimal number;
-            try { number = new BigDecimal(value.toString()); }
-            catch (NumberFormatException ex) { throw error(element, "Number is not finite"); }
-            require(number.stripTrailingZeros().precision() <= 15, "Excel numeric precision exceeds 15 significant digits; bind a String instead");
-            double d = number.doubleValue();
-            require(Double.isFinite(d) && (d != 0 || number.signum() == 0), "Number outside Excel numeric range");
-            target.setCellValue(d);
-        } else if (value instanceof LocalDate) target.setCellValue((LocalDate) value);
-        else if (value instanceof LocalDateTime) target.setCellValue((LocalDateTime) value);
-        else if (value instanceof Date) target.setCellValue((Date) value);
-        else if (value instanceof CharSequence || value instanceof Character || value instanceof Enum) target.setCellValue(value.toString());
-        else throw error(element, "Unsupported cell value type: " + value.getClass().getName());
-        if (rows > 1 || cols > 1) sheet.addMergedRegion(new CellRangeAddress(row, row + rows - 1, col, col + cols - 1));
+        sheet.cell(row, col, value, stylesheet.resolve(node), rows, cols);
     }
     private String content(Element element, Map<String, Object> model) {
         StringBuilder result = new StringBuilder();
@@ -215,8 +184,7 @@ final class TemplateRenderer {
     private void height(Element element, int row) {
         if (element.hasAttribute("height")) {
             int height = integer(element, "height", 15, 409);
-            XSSFRow target = sheet.getRow(row); if (target == null) target = sheet.createRow(row);
-            target.setHeightInPoints(height);
+            sheet.height(row, height);
         }
     }
     private static int integer(Element element, String attribute, int fallback, int max) {
@@ -236,7 +204,6 @@ final class TemplateRenderer {
         for (int i = 0; i < nodes.getLength(); i++) if (nodes.item(i) instanceof Element) result.add((Element) nodes.item(i));
         return result;
     }
-    private static long key(int row, int col) { return ((long) row << 14) | col; }
     private static void require(boolean condition, String message) { if (!condition) throw new SheetWeaveException(message); }
     private static SheetWeaveException error(Element element, String message) { return new SheetWeaveException(message + " in <" + element.getTagName() + ">"); }
 }

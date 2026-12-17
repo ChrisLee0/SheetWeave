@@ -1,0 +1,76 @@
+package io.github.chrislee0.sheetweave;
+
+import java.util.*;
+import static io.github.chrislee0.sheetweave.XlsxWriter.*;
+
+/** Style IDs are assigned on first use. styles.xml is written after all sheets. */
+final class Styles {
+    private final Map<Map<String,String>,Integer> ids = new HashMap<>();
+    private final Map<String,Integer> fonts = new LinkedHashMap<>(), fills = new LinkedHashMap<>(), formats = new LinkedHashMap<>();
+    private final StringBuilder records = new StringBuilder();
+
+    Styles() {
+        fills.put("<fill><patternFill patternType='none'/></fill>",0);
+        fills.put("<fill><patternFill patternType='gray125'/></fill>",1);
+        id(Collections.emptyMap());
+    }
+
+    private String rgb(String s) {
+        check(s.matches("#[0-9a-fA-F]{6}"),"Color must be #RRGGBB");
+        return " rgb='FF"+s.substring(1)+"'/>";
+    }
+
+    private String option(String s,String options) {
+        check(s.matches(options),"Invalid style value "+s);
+        return s;
+    }
+
+    int id(Map<String,String> style) {
+        Integer existing=ids.get(style);
+        if (existing!=null) return existing;
+        check(ids.size()<10000,"Too many styles");
+        String font="", align="";
+        int fill=0, fmt=0;
+        for (Map.Entry<String,String> e:new TreeMap<>(style).entrySet()) {
+            String v=e.getValue();
+            switch(e.getKey()) {
+                case "font-family": break;
+                case "font-size":
+                    check(v.matches("[0-9]{1,3}pt") && Integer.parseInt(v.replace("pt",""))>=1
+                        && Integer.parseInt(v.replace("pt",""))<=409,"Invalid font size");
+                    break;
+                case "font-weight": if (option(v,"bold|normal").equals("bold")) font+="<b/>"; break;
+                case "font-style": if (option(v,"italic|normal").equals("italic")) font+="<i/>"; break;
+                case "color": font+="<color"+rgb(v); break;
+                case "background-color":
+                    String xml="<fill><patternFill patternType='solid'><fgColor"+rgb(v)+"<bgColor indexed='64'/></patternFill></fill>";
+                    fill=fills.computeIfAbsent(xml,k->fills.size()); break;
+                case "text-align": align+=" horizontal='"+option(v,"left|center|right")+"'"; break;
+                case "vertical-align": align+=" vertical='"+option(v,"top|middle|bottom").replace("middle","center")+"'"; break;
+                case "-excel-wrap-text": align+=" wrapText='"+option(v,"true|false")+"'"; break;
+                case "-excel-number-format": fmt=formats.computeIfAbsent(v,k->164+formats.size()); break;
+                default: throw new SheetWeaveException("Unsupported property "+e.getKey());
+            }
+        }
+        String def="<font><name val='"+escape(style.getOrDefault("font-family","Calibri"))+"'/>"+font
+            +"<sz val='"+style.getOrDefault("font-size","11pt").replace("pt","")+"'/></font>";
+        int fid=fonts.computeIfAbsent(def,k->fonts.size());
+        check(fonts.size()<=512 && formats.size()<=200,"Too many fonts or number formats");
+        records.append("<xf xfId='0' fontId='"+fid+"' fillId='"+fill+"' borderId='0' numFmtId='"+fmt
+            +"' applyFont='1' applyFill='1' applyNumberFormat='1' applyAlignment='1'><alignment"+align+"/></xf>");
+        int id=ids.size();
+        ids.put(new HashMap<>(style),id);
+        return id;
+    }
+
+    String xml() {
+        StringBuilder xml=new StringBuilder("<numFmts count='"+formats.size()+"'>");
+        formats.forEach((code,id)->xml.append("<numFmt numFmtId='"+id+"' formatCode='"+escape(code)+"'/>"));
+        return xml+"</numFmts><fonts count='"+fonts.size()+"'>"+String.join("",fonts.keySet())
+            +"</fonts><fills count='"+fills.size()+"'>"+String.join("",fills.keySet())
+            +"</fills><borders count='1'><border/></borders>"
+            +"<cellStyleXfs count='1'><xf numFmtId='0' fontId='0' fillId='0' borderId='0'/></cellStyleXfs>"
+            +"<cellXfs count='"+ids.size()+"'>"+records+"</cellXfs>"
+            +"<cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles>";
+    }
+}

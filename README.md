@@ -1,6 +1,6 @@
 # SheetWeave · 织表
 
-Java 8 Excel reports with HTML-style table templates and SCSS-style nested styles, powered by Apache POI.
+Java 8 Excel reports with HTML-style table templates and SCSS-style nested styles, written directly with JDK ZIP and XML APIs.
 
 用 HTML 风格结构描述报表，用 SCSS 风格嵌套语法复用样式，用 Java 提供数据。
 
@@ -9,8 +9,8 @@ Java 8 Excel reports with HTML-style table templates and SCSS-style nested style
 ## Requirements / 构建
 
 - JDK 8 or later; Maven 3.6.3 or later.
-- Apache POI **5.5.1**, pinned for Java 8 compatibility. POI 6.x is not a drop-in Java 8 upgrade.
-- Output: `.xlsx`, using in-memory `XSSFWorkbook`.
+- Zero runtime dependencies. JUnit is test-only.
+- Generation only (.xlsx). No workbook reader.
 
 ```sh
 mvn clean verify
@@ -101,7 +101,39 @@ try (OutputStream output = Files.newOutputStream(Paths.get("sales.xlsx"))) {
 
 Import `io.github.chrislee0.sheetweave.SheetWeave`, standard `java.io`, `java.nio.file`, `java.util`, and `java.math.BigDecimal` types as needed. `.template(String)` and `.stylesheet(String)` accept text directly.
 
-`writeTo` closes its internal workbook, **not** the caller's stream. `build()` returns an `XSSFWorkbook` that the caller must close. Each build has its own POI style cache. Builders and bound data are not thread-safe.
+## Output modes / 输出模式
+
+Breaking change: `build()` returns a complete XLSX as `byte[]`. Use `writeTo` for streaming.
+The default MEMORY mode buffers the compressed workbook before touching your destination.
+STREAMING writes each completed row forward. Neither mode closes the caller’s stream.
+
+```java
+SheetWeave.create().mode(SheetWeave.Mode.STREAMING)
+    .templateResource("sales.sw.html").stylesheetResource("sales.scss")
+    .bind("orders", cursor).bind("showNote", true).bind("note", "已复核")
+    .writeTo(output);
+```
+
+固定布局用模板。表头和表尾写在循环外，明细使用 `sw:each`。数据源可以是只遍历一次的 Iterable，例如 MyBatis Cursor。请在事务内完成输出并关闭游标。同一个游标只绑定到一个循环。不要在遍历期间用同一连接执行其他查询。
+
+For Java-controlled layout, use the forward-only writer. For an in-memory result, pass a ByteArrayOutputStream and read it after closing the writer.
+
+```java
+try (XlsxWriter book = new XlsxWriter(output)) {
+    XlsxWriter.Sheet sheet = book.sheet("Orders").width(24, 16).freeze(1, 2)
+        .title("Orders", 2).row("Customer", "Amount");
+    long count = 0;
+    for (Order order : cursor) {
+        sheet.row(order.getCustomer(), order.getAmount());
+        count++;
+    }
+    sheet.row("Rows", count);
+}
+```
+
+Set widths and freeze panes before writing. A new sheet finalizes the previous one. Use `styledRow(Collections.singletonMap("font-weight","bold"), "Name", "Value")` for a row style.
+See [StreamingReport.java](examples/StreamingReport.java) for explicit rotation every million details. Templates reject overflow. Reserve space for headers and footers within 1,048,576 rows and 16,384 columns.
+On failure discard the destination. For atomic publication write to a temporary file and move it after success.
 
 A complete runnable example is in [`examples/SalesReport.java`](examples/SalesReport.java). The round-trip test and resources demonstrate multi-row headers, conditional rows and branching.
 
@@ -112,6 +144,7 @@ A complete runnable example is in [`examples/SalesReport.java`](examples/SalesRe
 | `sw:workbook` / `sw:sheet` | Multiple named sheets |
 | `sw:sheet widths="24,18"` | Sheet-wide widths in approximate Excel character units |
 | `sw:sheet freeze-rows="4"` | Freeze top four physical rows |
+| `sw:sheet freeze-cols="1"` | Freeze the first column, optionally together with rows |
 | `sw:text span="2" height="30"` | Text/bound value, optional horizontal merge and point height |
 | `sw:spacer rows="1"` | Vertical blank rows |
 | `table`, `thead`, `tbody`, `tfoot`, `tr`, `td`, `th` | Tables render top to bottom in source order |
@@ -174,7 +207,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the design and staged roa
 
 - XML parser rejects DOCTYPE, external entities and external schema access.
 - Stylesheets and templates are application-owned configuration, not an untrusted public upload service. This is not a resource-exhaustion sandbox.
-- Uses in-memory POI and a DOM template. Large datasets can consume substantial memory; SXSSF streaming is not implemented.
+- Streaming retains the template DOM, bound model, current row, sheet names, style cache and merge references (100,000 per sheet). Avoid per-row merges and preloading data. Text uses inline strings. Merged values and styles are written at the top left.
 - A merged area is limited to 1,000,000 physical cells; distinct styles to 10,000 per workbook.
 - No automatic width/height measurement. Fonts and wrapping depend on the spreadsheet viewer.
 - The sheet has one shared column grid. Independent nested/side-by-side table grids are not implemented.
@@ -183,8 +216,8 @@ See [`docs/architecture.md`](docs/architecture.md) for the design and staged roa
 
 ## Contributing
 
-Run `mvn clean verify` before submitting a pull request. Add round-trip POI assertions for observable workbook behavior. Keep Java 8 compatibility, fail clearly on unsupported grammar, and document any syntax change. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Run `mvn clean verify` before submitting a pull request. Add ZIP and XML assertions for observable workbook behavior. Keep Java 8 compatibility, fail clearly on unsupported grammar, and document any syntax change. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
-MIT. Apache POI and its transitive dependencies retain their respective licenses. SheetWeave is an independent project, not an Apache Software Foundation project.
+MIT.

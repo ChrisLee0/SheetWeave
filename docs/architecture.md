@@ -7,9 +7,10 @@
 3. `StyleNode`: logical template ancestry, independent of Excel coordinates.
 4. `Expressions`: restricted typed property access and comparisons.
 5. `TemplateRenderer`: expand row loops/conditions, place top-to-bottom blocks, reserve rowspan cells, reject overlap, render values.
-6. `PoiStyles`: resolve immutable property-map keys into workbook-local reusable POI styles.
+6. `Styles` interns workbook-local fonts, fills, number formats and cell formats.
+7. `XlsxWriter` serializes SpreadsheetML using [ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) Part 1 §18 and Part 2 Open Packaging Conventions. The package relationship selects the workbook. Workbook relationships select worksheets and styles. Content types identify every part. Sheet views and column widths precede sheetData. Merge references follow it. Inline strings avoid a shared string dictionary. Dates use the 1900 system with serial 60 reserved.
 
-The current renderer combines layout and writing to an in-memory workbook. It validates layout while building, before `writeTo` emits workbook bytes. It is **not yet** the separate layout compiler described in the long-term design. IO errors may still leave partial output; callers needing atomic files should write to a temporary file and rename after success.
+Both modes share the same forward-only serializer. MEMORY stages compressed bytes. STREAMING emits directly and can leave partial output after any failure.
 
 Java data should contain business calculations. Templates control presentation. Styles define visual appearance. Unknown template attributes and CSS properties fail instead of silently disappearing.
 
@@ -36,7 +37,7 @@ HTML syntax is an authoring vocabulary, not browser layout compatibility. SCSS n
 ### 0.4 — reporting and streaming
 - Grouping with explicit input-order contract, subtotal/grand-total blocks.
 - Logical formula references and explicit recalculation policy.
-- SXSSF mode, one-pass data sources, documented unsupported combinations.
+- Optional automatic pagination with repeated headings.
 - Bounded lookahead, cleanup on cancellation, output-size/row/style budgets.
 
 ### Later
@@ -45,6 +46,6 @@ HTML syntax is an authoring vocabulary, not browser layout compatibility. SCSS n
 
 ## Test strategy
 
-Tests reopen produced XLSX bytes with POI and inspect types, merged regions, formats, fills and positions. Parser tests cover nesting, parent selectors, selector specificity, source order, quoted semicolons, comments and rejection. Security and failure tests cover XXE, unknown fields, forbidden class access, precision, span conflicts and resource ownership. CI runs on JDK 8/17/21.
+Tests unzip generated parts, parse XML and inspect types, merged regions, formats, fills and positions. Parser tests cover nesting, parent selectors, selector specificity, source order, quoted semicolons, comments and rejection. Security and failure tests cover XXE, unknown fields, forbidden class access, precision, span conflicts and resource ownership. CI runs on JDK 8/17/21.
 
 These tests validate workbook structure, not pixel-perfect rendering in Excel/LibreOffice. Manual viewer checks remain appropriate before a stable release.

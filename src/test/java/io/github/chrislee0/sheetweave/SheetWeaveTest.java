@@ -6,8 +6,6 @@ import java.io.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
-import org.apache.poi.ss.usermodel.*;
-import org.apache.poi.xssf.usermodel.*;
 
 public class SheetWeaveTest {
     private static String wrap(String body) {
@@ -18,57 +16,89 @@ public class SheetWeaveTest {
         row.put("customer", name); row.put("amount", new BigDecimal(amount)); row.put("visible", visible); return row;
     }
     private void fails(String template, String message) {
-        try (XSSFWorkbook ignored = SheetWeave.create().template(template).build()) { fail("Expected failure"); }
+        try { SheetWeave.create().template(template).build(); fail("Expected failure"); }
         catch (SheetWeaveException ex) { assertTrue(ex.getMessage(), ex.getMessage().contains(message)); }
-        catch (IOException ex) { throw new AssertionError(ex); }
     }
     @Test public void roundTripNestedStylesLoopsMergesAndBranches() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         SheetWeave.create().templateResource("sales.sw.html").stylesheetResource("sales.scss")
             .bind("orders", Arrays.asList(order("A", "12345.67", true), order("hidden", "9", false), order("B", "100", true)))
             .bind("showNote", true).bind("note", "已复核").writeTo(out);
-        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(out.toByteArray()))) {
-            XSSFSheet sheet = wb.getSheetAt(0);
-            assertEquals(3, sheet.getNumMergedRegions());
-            assertEquals("A3:A4", sheet.getMergedRegion(1).formatAsString());
-            assertEquals("B3:C3", sheet.getMergedRegion(2).formatAsString());
-            assertEquals("A", sheet.getRow(4).getCell(0).getStringCellValue());
-            assertEquals(12345.67, sheet.getRow(4).getCell(1).getNumericCellValue(), .0001);
-            assertEquals("大额", sheet.getRow(4).getCell(2).getStringCellValue());
-            assertEquals("普通", sheet.getRow(5).getCell(2).getStringCellValue());
-            assertEquals("备注：已复核", sheet.getRow(6).getCell(0).getStringCellValue());
-            assertEquals("#,##0.00", sheet.getRow(4).getCell(1).getCellStyle().getDataFormatString());
-            assertEquals("305496", sheet.getRow(2).getCell(0).getCellStyle().getFillForegroundXSSFColor().getARGBHex().substring(2));
-            assertEquals(22 * 256, sheet.getColumnWidth(0));
-            assertEquals(4, sheet.getPaneInformation().getHorizontalSplitPosition());
+        String sheet = part(out.toByteArray(), "worksheets/sheet1.xml");
+        String styles = part(out.toByteArray(), "styles.xml");
+        for (String value : Arrays.asList("count='3'", "A3:A4", "B3:C3", ">A<", ">12345.67<", "大额", "普通",
+                "备注：已复核", "width='22.0'", "ySplit='4'")) assertTrue(value, sheet.contains(value));
+        assertFalse(sheet.contains("hidden"));
+        assertTrue(styles.contains("#,##0.00"));
+        assertTrue(styles.contains("FF305496"));
+    }
+
+    private String part(byte[] bytes, String path) throws Exception {
+        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(new ByteArrayInputStream(bytes))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (!entry.getName().equals("xl/"+path)) continue;
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[4096];
+                int n;
+                while ((n=zip.read(buffer))!=-1) out.write(buffer,0,n);
+                javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                    .parse(new ByteArrayInputStream(out.toByteArray()));
+                return out.toString("UTF-8");
+            }
+            throw new AssertionError(path);
         }
+    }
+
+    @Test public void singlePassWithFooter() throws Exception {
+        for (SheetWeave.Mode mode : SheetWeave.Mode.values()) {
+            Iterable<Integer> data = new Iterable<Integer>() {
+                boolean used;
+                public Iterator<Integer> iterator() {
+                    assertFalse(used);
+                    used=true;
+                    return Arrays.asList(1,2,3).iterator();
+                }
+            };
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            SheetWeave.create().mode(mode).template(wrap("<table><tr sw:each='n : data'><td sw:value='n'/></tr></table><sw:text>End</sw:text>"))
+                .bind("data",data).writeTo(out);
+            String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+            assertTrue(xml.contains("r='A4'") && xml.contains(">End<"));
+        }
+    }
+
+    @Test public void directWriter() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XlsxWriter book = new XlsxWriter(out)) {
+            book.sheet("One").freeze(1,2).title("A&B",2).row(true,1);
+            book.sheet("Two").row("=1+1");
+        }
+        assertTrue(part(out.toByteArray(),"worksheets/sheet1.xml").contains("topLeftCell='B3'"));
+        assertTrue(part(out.toByteArray(),"worksheets/sheet2.xml").contains("=1+1"));
     }
     @Test public void preservesTypesAndDoesNotInterpretFormulaStrings() throws Exception {
         String template = wrap("<table><tr><td sw:value='number'/><td sw:value='date' class='date'/><td sw:value='flag'/><td sw:value='empty'/><td sw:value='text'/></tr></table>");
-        try (XSSFWorkbook wb = SheetWeave.create().template(template)
+        byte[] bytes = SheetWeave.create().template(template)
             .stylesheet(".date { -excel-number-format: 'yyyy-mm-dd'; }")
             .bind("number", new BigDecimal("12.50")).bind("date", LocalDate.of(2026, 11, 3))
-            .bind("flag", true).bind("empty", null).bind("text", "=1+1").build()) {
-            Row row = wb.getSheetAt(0).getRow(0);
-            assertEquals(CellType.NUMERIC, row.getCell(0).getCellType());
-            assertEquals(LocalDate.of(2026, 11, 3), row.getCell(1).getLocalDateTimeCellValue().toLocalDate());
-            assertTrue(row.getCell(2).getBooleanCellValue());
-            assertEquals(CellType.BLANK, row.getCell(3).getCellType());
-            assertEquals(CellType.STRING, row.getCell(4).getCellType());
-        }
+            .bind("flag", true).bind("empty", null).bind("text", "=1+1").build();
+        String xml=part(bytes,"worksheets/sheet1.xml");
+        for (String token : Arrays.asList(">12.50<", ">46329<", "t='b'><v>1", "r='D1' s='0'/>", "t='inlineStr'", ">=1+1<"))
+            assertTrue(token,xml.contains(token));
     }
     @Test public void reusesStylesAcrossThousandsOfCells() throws Exception {
         List<Integer> rows = new ArrayList<Integer>(); for (int i = 0; i < 2000; i++) rows.add(i);
-        try (XSSFWorkbook wb = SheetWeave.create().template(wrap("<table><tr sw:each='item : items'><td sw:value='item' class='number'/></tr></table>"))
-            .stylesheet(".number { -excel-number-format: '0'; }").bind("items", rows).build()) {
-            assertTrue(wb.getNumCellStyles() < 5);
-            assertEquals(1999, wb.getSheetAt(0).getLastRowNum());
-        }
+        byte[] bytes = SheetWeave.create().template(wrap("<table><tr sw:each='item : items'><td sw:value='item' class='number'/></tr></table>"))
+            .stylesheet(".number { -excel-number-format: '0'; }").bind("items", rows).build();
+        String xml=part(bytes,"worksheets/sheet1.xml");
+        assertTrue(part(bytes,"styles.xml").contains("<cellXfs count='2'"));
+        assertTrue(xml.contains("r='A2000'"));
     }
     @Test public void falseRegionDoesNotReserveRows() throws Exception {
-        try (XSSFWorkbook wb = SheetWeave.create().template(wrap("<sw:text sw:if='false'>hidden</sw:text><sw:text>visible</sw:text>")).build()) {
-            assertEquals("visible", wb.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
-        }
+        byte[] bytes = SheetWeave.create().template(wrap("<sw:text sw:if='false'>hidden</sw:text><sw:text>visible</sw:text>")).build();
+        String xml=part(bytes,"worksheets/sheet1.xml");
+        assertTrue(xml.contains("r='A1'") && xml.contains(">visible<") && !xml.contains(">hidden<"));
     }
     @Test public void rejectsExternalEntities() {
         fails("<!DOCTYPE x [<!ENTITY xxe SYSTEM 'file:///etc/passwd'>]>" + wrap("<sw:text>&xxe;</sw:text>"), "Invalid XML template");
@@ -98,24 +128,23 @@ public class SheetWeaveTest {
         assertFalse(closed[0]);
     }
     @Test public void loopStateAndConditions() throws Exception {
-        try (XSSFWorkbook wb = SheetWeave.create().template(wrap("<table><tr sw:each='item : items' sw:index='loop' sw:if='item > 1'><td sw:value='loop.number'/></tr></table>"))
-            .bind("items", Arrays.asList(1, 2, 3)).build()) {
-            assertEquals(2, wb.getSheetAt(0).getRow(0).getCell(0).getNumericCellValue(), 0);
-        }
+        byte[] bytes = SheetWeave.create().template(wrap("<table><tr sw:each='item : items' sw:index='loop' sw:if='item > 1'><td sw:value='loop.number'/></tr></table>"))
+            .bind("items", Arrays.asList(1, 2, 3)).build();
+        String xml=part(bytes,"worksheets/sheet1.xml");
+        assertTrue(xml.contains("r='A1' s='0'><v>2<"));
     }
     @Test public void rejectsInvalidStyleValues() {
-        try (XSSFWorkbook ignored = SheetWeave.create().template(wrap("<sw:text>Hello</sw:text>"))
-            .stylesheet("text { color: blue; }").build()) { fail(); }
+        try { SheetWeave.create().template(wrap("<sw:text>Hello</sw:text>"))
+            .stylesheet("text { color: blue; }").build(); fail(); }
         catch (SheetWeaveException ex) { assertTrue(ex.getMessage().contains("#RRGGBB")); }
-        catch (IOException ex) { throw new AssertionError(ex); }
     }
     @Test public void rejectsMethodsAndClassAccess() {
         fails(wrap("<sw:text sw:value='Runtime.exec()'/>"), "Unsupported expression");
         fails(wrap("<sw:text sw:value='class'/>"), "Forbidden property");
     }
     @Test public void rowSpanReservesSpaceBeforeNextBlock() throws Exception {
-        try (XSSFWorkbook wb = SheetWeave.create().template(wrap("<table><tr><td rowspan='3'>A</td></tr></table><sw:text>After</sw:text>")).build()) {
-            assertEquals("After", wb.getSheetAt(0).getRow(3).getCell(0).getStringCellValue());
-        }
+        byte[] bytes = SheetWeave.create().template(wrap("<table><tr><td rowspan='3'>A</td></tr></table><sw:text>After</sw:text>")).build();
+        String xml=part(bytes,"worksheets/sheet1.xml");
+        assertTrue(xml.contains("r='A4'") && xml.contains(">After<"));
     }
 }
