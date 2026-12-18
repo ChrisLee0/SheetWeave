@@ -37,7 +37,7 @@ Use `.sw.xml` with an XML-aware editor. Copy [sheetweave.xsd](src/main/resources
 
 在 IntelliJ IDEA 中按 XML 打开模板。将光标放在 `<tr ` 后或 `<tr>` 内输入 `<` 后调用代码补全，分别查看属性或子元素。若编辑器无法解析命名空间，可把 `urn:sheetweave` 映射到本地 XSD。旧文件仍可加载，使用 .html 后缀时编辑器可能按 HTML 解析。
 
-The bundled schema runs before rendering in both modes. No external schema is fetched. To check structure without binding data, call `SheetWeave.create().templateResource("reports/sales.sw.xml").validateTemplate();`. Errors include line and column. Expressions, model properties, overlapping spans and final row counts require rendering. XSD cannot suggest Java model fields. Templates must declare the correct namespace. Unknown elements, malformed loops, invalid nesting and missing required attributes now fail even in hidden blocks.
+The bundled schema runs before rendering in all modes. No external schema is fetched. To check structure without binding data, call `SheetWeave.create().templateResource("reports/sales.sw.xml").validateTemplate();`. Errors include line and column. Expressions, model properties, overlapping spans and final row counts require rendering. XSD cannot suggest Java model fields. Templates must declare the correct namespace. Unknown elements, malformed loops, invalid nesting and missing required attributes now fail even in hidden blocks.
 
 **sales.sw.xml** — XML-well-formed HTML-style syntax (closing tags required):
 
@@ -115,7 +115,42 @@ Import `io.github.chrislee0.sheetweave.SheetWeave`, standard `java.io`, `java.ni
 
 Breaking change: `build()` returns a complete XLSX as `byte[]`. Use `writeTo` for streaming.
 The default MEMORY mode buffers the compressed workbook before touching your destination.
-STREAMING writes each completed row forward. Neither mode closes the caller’s stream.
+STREAMING writes each completed row forward. TEMP_FILE writes a compressed workbook to disk and copies it only after successful generation. All modes leave the destination open. The mode applies to `writeTo`. Calling `build()` always returns an in-memory byte array.
+
+### Staged downloads / 临时文件下载
+
+```java
+SheetWeave.create().mode(SheetWeave.Mode.TEMP_FILE)
+    .tempDirectory(Paths.get("/data/sheetweave/instance-1"))
+    .templateResource("sales.sw.xml").stylesheetResource("sales.scss")
+    .bind("orders", cursor).bind("showNote", false)
+    .writeTo(output);
+```
+
+Each export creates a unique compressed file. Missing directories are created. Omitting tempDirectory uses the JVM default. Automatic cleanup runs after copying, on generation errors, on cancellation by exception and on failed transfers. A failed transfer can still leave partial bytes at the destination. Deletion failures are logged and propagated or suppressed on the original failure.
+
+For database exports, call `report.stage()` while the cursor is open and return the TempWorkbook from the transactional service. The controller owns the result and should close it even if the client disconnects.
+
+```java
+try (TempWorkbook file = service.generateReport()) {
+    response.setContentLengthLong(file.size());
+    file.writeTo(response.getOutputStream());
+}
+```
+
+For direct row APIs, generate and close the writer inside the callback.
+
+```java
+try (TempWorkbook file = TempWorkbook.generate(dir, stream -> {
+    try (XlsxWriter book = new XlsxWriter(stream)) {
+        book.sheet("Orders").row("ID", "Status").row("001", "Open");
+    }
+})) {
+    file.writeTo(output);
+}
+```
+
+Recovery after a process crash is explicit. Only at startup, before any work, in a private existing directory that no other process uses, call `TempWorkbook.cleanupBefore(dir, Instant.now().minus(Duration.ofDays(1)))`. This removes older regular files matching `sheetweave-*.xlsx.part`. It cannot detect live exports. Use separate directories per instance. Avoid sweeping the shared system temp directory.
 
 ```java
 SheetWeave.create().mode(SheetWeave.Mode.STREAMING)
@@ -255,7 +290,7 @@ MIT.
 ```
 
 See [RichReport.java](examples/RichReport.java) for the equivalent Java APIs.
-Both output modes use inline runs. Font family, size, color, bold and italic can vary within a cell. Background, alignment and number format apply to the entire cell.
+All output modes use inline runs. Font family, size, color, bold and italic can vary within a cell. Background, alignment and number format apply to the entire cell.
 Use `Cell.of(value).attribute("background-color","#FFEEDD")` to override supported style keys.
 Use `sw:value` to bind a RichText object directly. The combined text limit is 32,767 UTF-16 units.
 Workbook properties are strings. A template property supersedes a same-name builder property.

@@ -3,6 +3,7 @@ package io.github.chrislee0.sheetweave;
 import org.junit.Test;
 import static org.junit.Assert.*;
 import java.io.*;
+import java.nio.file.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
@@ -226,5 +227,64 @@ public class SheetWeaveTest {
         RichText text=RichText.create().append(new String(new char[32767]).replace((char)0,'a'));
         try { text.append("x"); fail(); }
         catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("limit")); }
+    }
+
+    @org.junit.Rule public org.junit.rules.TemporaryFolder folder = new org.junit.rules.TemporaryFolder();
+
+    @Test public void stagedTransferAndCleanup() throws Exception {
+        Path dir = folder.getRoot().toPath().resolve("nested");
+        SheetWeave report = SheetWeave.create().mode(SheetWeave.Mode.TEMP_FILE)
+            .tempDirectory(dir).template(wrap("<sw:text>Hello</sw:text>"));
+        ByteArrayOutputStream out = new ByteArrayOutputStream() {
+            @Override public void close() { fail("caller owns destination"); }
+        };
+        report.writeTo(out);
+        assertTrue(part(out.toByteArray(),"worksheets/sheet1.xml").contains("Hello"));
+        assertEquals(0, dir.toFile().list().length);
+        try (TempWorkbook first = report.stage(); TempWorkbook second = report.stage()) {
+            assertEquals(2, dir.toFile().list().length);
+            out.reset();
+            first.writeTo(out);
+            assertEquals(first.size(),out.size());
+        }
+        assertEquals(0, dir.toFile().list().length);
+    }
+
+    @Test public void stagedFailuresLeaveNoTemporaryFiles() throws Exception {
+        Path dir = folder.getRoot().toPath();
+        SheetWeave report = SheetWeave.create().mode(SheetWeave.Mode.TEMP_FILE).tempDirectory(dir);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            report.template(wrap("<sw:text>Hello</sw:text><sw:text sw:value='missing'/>")).writeTo(out);
+            fail();
+        } catch (SheetWeaveException expected) { assertEquals(0, out.size()); }
+        assertEquals(0, dir.toFile().list().length);
+        try {
+            report.template(wrap("<sw:text>Hello</sw:text>")).writeTo(new OutputStream() {
+                public void write(int value) throws IOException {
+                    assertEquals(1, dir.toFile().list().length);
+                    throw new IOException("disconnect");
+                }
+            });
+            fail();
+        } catch (IOException expected) { assertEquals("disconnect",expected.getMessage()); }
+        assertEquals(0, dir.toFile().list().length);
+        try {
+            TempWorkbook.generate(dir, stream -> { throw new java.util.concurrent.CancellationException(); });
+            fail();
+        } catch (java.util.concurrent.CancellationException expected) {
+            assertEquals(0, dir.toFile().list().length);
+        }
+    }
+
+    @Test public void startupRecoveryOnlyRemovesExpiredStagingFiles() throws Exception {
+        Path dir = folder.getRoot().toPath();
+        Path old = Files.createFile(dir.resolve("sheetweave-123.xlsx.part"));
+        Files.setLastModifiedTime(old,java.nio.file.attribute.FileTime.fromMillis(1000));
+        Files.createFile(dir.resolve("sheetweave-456.xlsx.part"));
+        Files.createFile(dir.resolve("other.xlsx.part"));
+        assertEquals(1,TempWorkbook.cleanupBefore(dir,java.time.Instant.ofEpochMilli(2000)));
+        assertFalse(Files.exists(old));
+        assertEquals(2,dir.toFile().list().length);
     }
 }

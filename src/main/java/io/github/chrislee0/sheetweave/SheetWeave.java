@@ -2,6 +2,7 @@ package io.github.chrislee0.sheetweave;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.*;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.*;
@@ -30,9 +31,22 @@ public final class SheetWeave {
     public SheetWeave stylesheetResource(String name) throws IOException { return stylesheet(resource(name)); }
     public SheetWeave bind(String name, Object value) { model.put(Objects.requireNonNull(name, "name"), value); return this; }
 
-    public enum Mode { MEMORY, STREAMING }
+    public enum Mode { MEMORY, STREAMING, TEMP_FILE }
     private Mode mode = Mode.MEMORY;
     public SheetWeave mode(Mode value) { mode = Objects.requireNonNull(value); return this; }
+
+    private Path tempDirectory;
+
+    /** Optional staging directory. Defaults to the JVM temporary directory. */
+    public SheetWeave tempDirectory(Path directory) {
+        tempDirectory = Objects.requireNonNull(directory);
+        return this;
+    }
+
+    /** Render now and transfer later. The caller must close the returned file. */
+    public TempWorkbook stage() throws IOException {
+        return TempWorkbook.generate(tempDirectory, this::render);
+    }
 
     /** Materialize a reusable XLSX snapshot. */
     public byte[] build() {
@@ -44,7 +58,12 @@ public final class SheetWeave {
     public void writeTo(OutputStream output) throws IOException {
         Objects.requireNonNull(output);
         if (mode == Mode.MEMORY) output.write(build());
-        else render(output);
+        else if (mode == Mode.STREAMING) render(output);
+        else {
+            try (TempWorkbook file = stage()) {
+                file.writeTo(output);
+            }
+        }
     }
 
     private static final class Grammar {

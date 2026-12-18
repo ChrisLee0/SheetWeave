@@ -10,7 +10,7 @@
 6. `Styles` interns workbook-local fonts, fills, number formats and cell formats.
 7. `XlsxWriter` serializes SpreadsheetML using [ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) Part 1 §18 and Part 2 Open Packaging Conventions. The package relationship selects the workbook. Workbook relationships select worksheets and styles. Content types identify every part. Sheet views and column widths precede sheetData. Merge references follow it. Inline strings avoid a shared string dictionary. Dates use the 1900 system with serial 60 reserved.
 
-Both modes share the same forward-only serializer. MEMORY stages compressed bytes. STREAMING emits directly and can leave partial output after any failure.
+All modes share the same forward-only serializer. MEMORY stages compressed bytes. TEMP_FILE stages compressed bytes on disk. STREAMING emits directly and can leave partial output after any failure.
 
 Java data should contain business calculations. Templates control presentation. Styles define visual appearance. Unknown template attributes and CSS properties fail instead of silently disappearing.
 
