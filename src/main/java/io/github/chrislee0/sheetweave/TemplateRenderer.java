@@ -140,7 +140,9 @@ final class TemplateRenderer {
             content(element,model,node,null,text);
             value=text.toString().trim();
         }
-        sheet.cell(row, col, value, stylesheet.resolve(node), rows, cols);
+        Map<String,String> style = stylesheet.resolve(node);
+        if (element.hasAttribute("format")) style.put("-excel-number-format", element.getAttribute("format"));
+        sheet.cell(row, col, value, style, rows, cols);
     }
     private void content(Element element, Map<String,Object> model, StyleNode style, RichText rich, StringBuilder result) {
         NodeList nodes = element.getChildNodes();

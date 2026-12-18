@@ -287,4 +287,39 @@ public class SheetWeaveTest {
         assertFalse(Files.exists(old));
         assertEquals(2,dir.toFile().list().length);
     }
+
+    @Test public void customFormatsAcrossOutputModes() throws Exception {
+        for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
+            ByteArrayOutputStream output=new ByteArrayOutputStream();
+            SheetWeave.create().mode(mode).template(wrap("<table><tr>"
+                +"<td class='money' sw:value='price'/><td class='date' sw:value='day'/>"
+                +"<td class='date' sw:value='clock' format='hh:mm:ss.000'/>"
+                +"<td sw:value='rate' format='0.00%'/><td sw:value='rate' format='0.00%'/></tr></table>"))
+                .stylesheet(".money { -excel-number-format: '#,##0.00;[Red](#,##0.00);\"-\"'; }"
+                    +".date { -excel-date-format: 'dd/mm/yyyy'; }")
+                .bind("price",new BigDecimal("-1234.567")).bind("day",LocalDate.of(1900,3,1))
+                .bind("clock",java.time.LocalTime.NOON).bind("rate",0.125).writeTo(output);
+            String styles=part(output.toByteArray(),"styles.xml");
+            String sheet=part(output.toByteArray(),"worksheets/sheet1.xml");
+            assertTrue(styles.contains("<numFmts count='4'>"));
+            assertTrue(styles.contains("#,##0.00;[Red](#,##0.00);&quot;-&quot;"));
+            assertTrue(styles.contains("dd/mm/yyyy") && styles.contains("hh:mm:ss.000") && styles.contains("0.00%"));
+            assertFalse(sheet.contains("inlineStr"));
+            for (String v:Arrays.asList("-1234.567","61","0.5","0.125")) assertTrue(sheet.contains("<v>"+v+"</v>"));
+            assertTrue(sheet.contains("r='C1' s='3'") && sheet.contains("r='E1' s='4'"));
+        }
+    }
+
+    @Test public void javaFormatsAndTimeDefaults() throws Exception {
+        ByteArrayOutputStream output=new ByteArrayOutputStream();
+        try (XlsxWriter book=new XlsxWriter(output)) {
+            book.sheet("Data").row(Cell.of(42).numberFormat("000000"),
+                Cell.of(LocalDate.of(1900,2,28)).dateFormat("dd-mmm-yyyy"),
+                java.time.LocalTime.NOON, Cell.of("001").numberFormat("00000"));
+        }
+        String styles=part(output.toByteArray(),"styles.xml");
+        String xml=part(output.toByteArray(),"worksheets/sheet1.xml");
+        assertTrue(styles.contains("000000") && styles.contains("dd-mmm-yyyy") && styles.contains("hh:mm:ss"));
+        assertTrue(xml.contains("<v>59</v>") && xml.contains(">001</t>"));
+    }
 }

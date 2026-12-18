@@ -213,7 +213,7 @@ Conditions on individual cells are rejected to avoid column shifts. Nesting tabl
 - Unknown fields and null intermediate paths raise errors. A known property with a null value produces a blank cell.
 - No method-call syntax, arbitrary class access, constructors, script execution, arithmetic, `&&`, `||` or ternaries in this version.
 - JavaBean getters still execute application code: bind trusted DTOs, not arbitrary executable objects.
-- Numeric values remain numbers, booleans remain booleans; `LocalDate`, `LocalDateTime` and `java.util.Date` are supported. Date display formats must be set explicitly. `java.util.Date` conversion follows the JVM default timezone; prefer `LocalDate`/`LocalDateTime` for predictable local report values.
+- Numeric values remain numbers, booleans remain booleans; `LocalDate`, `LocalDateTime` and `java.util.Date` are supported. Default formats are `yyyy-mm-dd` for LocalDate, `hh:mm:ss` for LocalTime and `yyyy-mm-dd hh:mm:ss` for date-times. `java.util.Date` conversion follows the JVM default timezone; prefer `LocalDate`/`LocalDateTime` for predictable local report values.
 - Numeric inputs exceeding 15 significant digits or double range are rejected. Bind identifiers/high-precision decimals as **String** when exact text preservation is required. Excel's underlying numeric representation is floating point.
 - Strings beginning with `=` remain strings, never implicit formulas.
 
@@ -241,7 +241,8 @@ Supported properties:
 | `color`, `background-color` | `#RRGGBB` |
 | `text-align` | `left`, `center`, `right` |
 | `vertical-align` | `top`, `middle`, `bottom` |
-| `-excel-number-format` | Excel number format string |
+| `-excel-number-format` | Excel display code for numbers, dates and times |
+| `-excel-date-format` | Alias for the same Excel display code |
 | `-excel-wrap-text` | `true`, `false` |
 
 Unknown properties fail during parsing; invalid property values fail when the rule is applied. No Sass variables, mixins, imports, interpolation, functions, pseudo-classes, child/sibling combinators, inline `style`, `!important`, borders, flexbox or CSS grid yet. `.negative` is a class you explicitly attach; automatic conditional class binding is planned. This is **not full Sass/SCSS compatibility**.
@@ -298,3 +299,24 @@ Use `hideGridLines()` before the first row. This changes the worksheet view only
 Use `ignoreErrors("A2:A100", IgnoredError.NUMBER_STORED_AS_TEXT)` before switching sheets.
 Checks affect Excel indicators only. Keep identifiers as strings to preserve leading zeros.
 Prefer a single rectangle over thousands of individual references. Repeated declarations for the same range combine checks.
+
+## Custom formats / 自定义数字与日期格式
+
+Use Excel display codes. The cell keeps its numeric value, including decimal places hidden by formatting. Dates and times use Excel serial numbers. Text such as "2026-12-18" stays text. Bind a LocalDate to use date formatting.
+
+```xml
+<tr>
+  <td sw:value="item.amount" class="amount"/>
+  <td sw:value="item.rate" format="0.00%"/>
+  <td sw:value="item.created" class="timestamp"/>
+</tr>
+```
+
+```scss
+.amount { -excel-number-format: '#,##0.00;[Red](#,##0.00);"-"'; }
+.timestamp { -excel-date-format: 'yyyy-mm-dd hh:mm:ss.000'; }
+```
+
+The XML `format` attribute on `td`, `th` and `sw:text` overrides stylesheets and type defaults. In Java, use `Cell.of(amount).numberFormat("#,##0.00")` or `Cell.of(day).dateFormat("dd/mm/yyyy")`. Both methods set the same property, so the last call wins. See [FormatReport.java](examples/FormatReport.java).
+
+Use Excel codes in all modes. Excel interprets `mm` as minutes after hours or before seconds and as months in dates. A rate of 0.125 displays as 12.50% with `0.00%`. Quote SCSS codes containing semicolons. The writer passes nonblank codes to Excel without checking the full format grammar. The workbook supports up to 200 distinct custom codes. Reuse codes across rows.

@@ -48,7 +48,10 @@ final class Styles {
                 case "text-align": align+=" horizontal='"+option(v,"left|center|right")+"'"; break;
                 case "vertical-align": align+=" vertical='"+option(v,"top|middle|bottom").replace("middle","center")+"'"; break;
                 case "-excel-wrap-text": align+=" wrapText='"+option(v,"true|false")+"'"; break;
-                case "-excel-number-format": fmt=formats.computeIfAbsent(v,k->164+formats.size()); break;
+                case "-excel-number-format":
+                    check(!v.trim().isEmpty(), "Empty Excel format code");
+                    fmt=formats.computeIfAbsent(v,k->164+formats.size());
+                    break;
                 default: throw new SheetWeaveException("Unsupported property "+e.getKey());
             }
         }

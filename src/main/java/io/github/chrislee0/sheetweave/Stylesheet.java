@@ -117,6 +117,8 @@ public final class Stylesheet {
                     if (colon <= 0) fail("Expected property: value");
                     String property = token.substring(0, colon).trim();
                     String value = token.substring(colon + 1).trim();
+                    // Both declarations target the same Excel numFmt, including in the cascade.
+                    if (property.equals("-excel-date-format")) property = "-excel-number-format";
                     if (!PROPERTIES.contains(property)) fail("Unsupported property: " + property);
                     if (value.isEmpty() || value.contains("!important")) fail("Empty value or unsupported !important");
                     if ((value.startsWith("\"") && value.endsWith("\"")) ||

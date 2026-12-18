@@ -35,6 +35,10 @@
     </xs:attribute>
   </xs:attributeGroup>
   <xs:attributeGroup name="Value">
+    <xs:attribute name="format">
+      <xs:annotation><xs:documentation>Excel 显示格式，例如 #,##0.00、0.00% 或 yyyy-mm-dd hh:mm:ss。优先于样式表，不转换文本。</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value=".*\S.*"/></xs:restriction></xs:simpleType>
+    </xs:attribute>
     <xs:attribute name="value" form="qualified" type="sw:Expression">
       <xs:annotation><xs:documentation>绑定类型化的值，例如 order.amount。使用时请留空标签内容。</xs:documentation></xs:annotation>
     </xs:attribute>

@@ -242,8 +242,20 @@ public final class XlsxWriter implements Closeable {
                 check(++mergeCount<=100000,"Too many merged ranges");
                 merges.append("<mergeCell ref='"+address+":"+ref(r+rows-1,c+cols-1)+"'/>");
             }
-            if (v instanceof Date) v=LocalDateTime.ofInstant(Instant.ofEpochMilli(((Date)v).getTime()),ZoneId.systemDefault());
-            if (v instanceof LocalDate || v instanceof LocalDateTime) {
+            if (style.containsKey("-excel-date-format")) {
+                style=new HashMap<>(style);
+                check(!style.containsKey("-excel-number-format"), "Specify only one Excel format per style");
+                style.put("-excel-number-format",style.remove("-excel-date-format"));
+            }
+            if (v instanceof java.sql.Time) v=((java.sql.Time)v).toLocalTime();
+            else if (v instanceof java.sql.Date) v=((java.sql.Date)v).toLocalDate();
+            else if (v instanceof Date) v=LocalDateTime.ofInstant(Instant.ofEpochMilli(((Date)v).getTime()),ZoneId.systemDefault());
+            if (v instanceof LocalTime) {
+                v=BigDecimal.valueOf(((LocalTime)v).toNanoOfDay()/86400000000000d)
+                    .round(new java.math.MathContext(15)).stripTrailingZeros();
+                style=new HashMap<>(style);
+                style.putIfAbsent("-excel-number-format","hh:mm:ss");
+            } else if (v instanceof LocalDate || v instanceof LocalDateTime) {
                 boolean dateOnly=v instanceof LocalDate;
                 LocalDateTime dt=dateOnly?((LocalDate)v).atStartOfDay():(LocalDateTime)v;
                 LocalDate day=dt.toLocalDate();
