@@ -44,6 +44,13 @@
     <xs:annotation><xs:documentation>工作簿，至少包含一张工作表。</xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
+        <xs:element name="property" form="qualified" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation><xs:documentation>工作簿自定义字符串属性，在工作表之前声明。</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="name" type="sw:Expression" use="required"/>
+            <xs:attribute name="value" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
         <xs:element name="sheet" form="qualified" type="sw:Sheet" maxOccurs="unbounded"/>
       </xs:sequence>
       <xs:attributeGroup ref="sw:Style"/>
@@ -61,6 +68,29 @@
           <xs:attribute name="rows" type="sw:Rows"/>
         </xs:complexType>
       </xs:element>
+      <xs:element name="ignore-error" form="qualified">
+        <xs:annotation><xs:documentation>忽略指定单元格或矩形区域的检查提示，例如 A2:A1048576。不会修改数据。</xs:documentation></xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="range" use="required">
+            <xs:simpleType><xs:restriction base="xs:string">
+              <xs:pattern value="[A-Za-z]{1,3}[1-9][0-9]{0,6}(:[A-Za-z]{1,3}[1-9][0-9]{0,6})?"/>
+            </xs:restriction></xs:simpleType>
+          </xs:attribute>
+          <xs:attribute name="type" use="required">
+            <xs:simpleType><xs:restriction base="xs:string">
+              <xs:enumeration value="numberStoredAsText"/>
+              <xs:enumeration value="evalError"/>
+              <xs:enumeration value="twoDigitTextYear"/>
+              <xs:enumeration value="formula"/>
+              <xs:enumeration value="formulaRange"/>
+              <xs:enumeration value="unlockedFormula"/>
+              <xs:enumeration value="emptyCellReference"/>
+              <xs:enumeration value="listDataValidation"/>
+              <xs:enumeration value="calculatedColumn"/>
+            </xs:restriction></xs:simpleType>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
       <xs:element name="table" type="sw:Table"/>
     </xs:choice>
     <xs:attributeGroup ref="sw:Style"/>
@@ -68,6 +98,7 @@
     <xs:attribute name="widths" type="sw:Widths">
       <xs:annotation><xs:documentation>按列设置宽度，例如 22,18,18。每列大于 0 且不超过 255。</xs:documentation></xs:annotation>
     </xs:attribute>
+    <xs:attribute name="show-grid-lines" type="xs:boolean"/>
     <xs:attribute name="freeze-rows" type="sw:FreezeRows"/>
     <xs:attribute name="freeze-cols" type="sw:FreezeCols"/>
   </xs:complexType>
@@ -114,6 +145,9 @@
   </xs:complexType>
   <xs:group name="Inline">
     <xs:choice>
+      <xs:element name="span" type="sw:Branch">
+        <xs:annotation><xs:documentation>单元格内富文本片段，可嵌套，使用 class 设置字体、字号、颜色、粗体和斜体。</xs:documentation></xs:annotation>
+      </xs:element>
       <xs:element name="out" form="qualified">
         <xs:complexType>
           <xs:attributeGroup ref="sw:Style"/>

@@ -16,6 +16,26 @@ public final class XlsxWriter implements Closeable {
     private final List<String> names = new ArrayList<>();
     private final Styles styles = new Styles();
     private Sheet current;
+    private final Map<String,String> properties=new LinkedHashMap<>();
+
+    public XlsxWriter property(String name,String value) {
+        check(!closed && !name.trim().isEmpty() && name.length()<=255,"Invalid property name or writer closed");
+        for (String old:properties.keySet())
+            check(old.equals(name) || !old.equalsIgnoreCase(name),"Duplicate property name");
+        properties.put(name,Objects.requireNonNull(value));
+        return this;
+    }
+
+    private void writeProperties() {
+        part("docProps/custom.xml","<Properties xmlns='http://schemas.openxmlformats.org/officeDocument/2006/custom-properties'"
+            +" xmlns:vt='http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes'>");
+        int pid=2;
+        for (Map.Entry<String,String> e:properties.entrySet()) {
+            emit("<property fmtid='{D5CDD505-2E9C-101B-9397-08002B2CF9AE}' pid='"+(pid++)+"' name='"
+                +escape(e.getKey())+"'><vt:lpwstr>"+escape(e.getValue())+"</vt:lpwstr></property>");
+        }
+        emit("</Properties>");
+    }
     private boolean closed;
 
     public XlsxWriter(OutputStream output) {
@@ -77,11 +97,16 @@ public final class XlsxWriter implements Closeable {
         try (Writer sink = out) {
             check(current != null, "At least one sheet is required");
             current.finish();
-            part("_rels/.rels", RELS+link(1,"officeDocument","xl/workbook.xml")+"</Relationships>");
+            part("_rels/.rels", RELS+link(1,"officeDocument","xl/workbook.xml")
+                +(properties.isEmpty()?"":link(2,"custom-properties","docProps/custom.xml"))+"</Relationships>");
             StringBuilder types = new StringBuilder("<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'>"
                 +"<Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/>"
                 +"<Default Extension='xml' ContentType='application/xml'/>")
                 .append(override("workbook.xml","sheet.main")).append(override("styles.xml","styles"));
+            if (!properties.isEmpty()) {
+                types.append("<Override PartName='/docProps/custom.xml' ContentType='application/vnd.openxmlformats-officedocument.custom-properties+xml'/>");
+                writeProperties();
+            }
             StringBuilder links = new StringBuilder(RELS).append(link(0,"styles","styles.xml"));
             part("xl/workbook.xml","<workbook xmlns='"+MAIN+"' xmlns:r='"+REL+"'><sheets>");
             for (int i=1; i<=names.size(); i++) {
@@ -109,6 +134,34 @@ public final class XlsxWriter implements Closeable {
         private final StringBuilder cells = new StringBuilder();
         private int widths, x, y, index=-1, height, mergeCount;
         private boolean started;
+        private boolean gridlines=true;
+        private final Map<String,EnumSet<IgnoredError>> ignored=new LinkedHashMap<>();
+
+        public Sheet showGridLines(boolean show) {
+            active();
+            check(!started,"Set gridlines before writing rows");
+            gridlines=show;
+            return this;
+        }
+        public Sheet hideGridLines() { return showGridLines(false); }
+
+        /** A single A1 reference or inclusive rectangle. May be called after the rows. */
+        public Sheet ignoreErrors(String range, IgnoredError... checks) {
+            active();
+            String key=range.toUpperCase(Locale.ROOT);
+            check(key.matches("[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?"),"Invalid A1 range");
+            int left=1, top=1;
+            for (String address:key.split(":")) {
+                int i=0, col=0;
+                while (address.charAt(i)>='A') col=col*26+address.charAt(i++)-'A'+1;
+                int row=Integer.parseInt(address.substring(i));
+                check(col>=left && col<=16384 && row>=top && row<=1048576,"Invalid Excel range");
+                left=col; top=row;
+            }
+            check(checks.length>0,"Specify an error check");
+            ignored.computeIfAbsent(key,k->EnumSet.noneOf(IgnoredError.class)).addAll(Arrays.asList(checks));
+            return this;
+        }
         private Sheet() {}
         private void active() { check(!closed && current==this, "Sheet closed"); }
 
@@ -132,10 +185,14 @@ public final class XlsxWriter implements Closeable {
         private void start() {
             if (started) return;
             started=true;
-            if (x+y>0) {
-                String pane = x==0 ? "bottomLeft" : y==0 ? "topRight" : "bottomRight";
-                emit("<sheetViews><sheetView workbookViewId='0'><pane xSplit='"+x+"' ySplit='"+y
-                    +"' topLeftCell='"+ref(y,x)+"' activePane='"+pane+"' state='frozen'/></sheetView></sheetViews>");
+            if (!gridlines || x+y>0) {
+                emit("<sheetViews><sheetView workbookViewId='0' showGridLines='"+(gridlines?1:0)+"'>");
+                if (x+y>0) {
+                    String pane = x==0 ? "bottomLeft" : y==0 ? "topRight" : "bottomRight";
+                    emit("<pane xSplit='"+x+"' ySplit='"+y
+                        +"' topLeftCell='"+ref(y,x)+"' activePane='"+pane+"' state='frozen'/>");
+                }
+                emit("</sheetView></sheetViews>");
             }
             if (widths>0) emit("<cols>"+columns+"</cols>");
             emit("<sheetData>");
@@ -174,6 +231,12 @@ public final class XlsxWriter implements Closeable {
 
         void cell(int r,int c,Object v,Map<String,String> style,int rows,int cols) {
             advance(r);
+            if (v instanceof Cell) {
+                Cell cell=(Cell)v;
+                style=new HashMap<>(style);
+                style.putAll(cell.attributes);
+                v=cell.value;
+            }
             String address=ref(r,c);
             if (rows>1 || cols>1) {
                 check(++mergeCount<=100000,"Too many merged ranges");
@@ -194,6 +257,7 @@ public final class XlsxWriter implements Closeable {
             }
             String body;
             if (v==null) body="/>";
+            else if (v instanceof RichText) body=" t='inlineStr'><is>"+((RichText)v).xml(style)+"</is></c>";
             else if (v instanceof Boolean) body=" t='b'><v>"+((Boolean)v?1:0)+"</v></c>";
             else if (v instanceof Number) {
                 BigDecimal n;
@@ -216,6 +280,15 @@ public final class XlsxWriter implements Closeable {
             flushRow();
             emit("</sheetData>");
             if (mergeCount>0) emit("<mergeCells count='"+mergeCount+"'>"+merges+"</mergeCells>");
+            if (!ignored.isEmpty()) {
+                emit("<ignoredErrors>");
+                ignored.forEach((range,checks)->{
+                    emit("<ignoredError sqref='"+range+"'");
+                    for (IgnoredError e:checks) emit(" "+e.xml+"='1'");
+                    emit("/>");
+                });
+                emit("</ignoredErrors>");
+            }
             emit("</worksheet>");
         }
     }

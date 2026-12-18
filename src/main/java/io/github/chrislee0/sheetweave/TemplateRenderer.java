@@ -20,10 +20,16 @@ final class TemplateRenderer {
         require(root.getTagName().equals("sw:workbook"), "Root must be sw:workbook");
         StyleNode rootStyle = node(root, null);
         for (Element element : children(root)) {
+            if (element.getTagName().equals("sw:property")) {
+                workbook.property(element.getAttribute("name"),element.getAttribute("value"));
+                continue;
+            }
             require(element.getTagName().equals("sw:sheet"), "workbook only accepts sw:sheet");
             String name = element.getAttribute("name");
             require(!name.isEmpty(), "Sheet name is required");
             sheet = workbook.sheet(name); rowIndex = 0;
+            String grid=element.getAttribute("show-grid-lines");
+            if ("false".equals(grid) || "0".equals(grid)) sheet.hideGridLines();
             if (element.hasAttribute("widths")) {
                 String[] widths = element.getAttribute("widths").split(",", -1);
                 require(widths.length <= 16384, "Too many columns");
@@ -38,6 +44,9 @@ final class TemplateRenderer {
             for (Element block : children(element)) {
                 if (!visible(block, model)) continue;
                 switch (block.getTagName()) {
+                    case "sw:ignore-error":
+                        sheet.ignoreErrors(block.getAttribute("range"),IgnoredError.parse(block.getAttribute("type")));
+                        break;
                     case "table": table(block, model, sheetStyle); break;
                     case "sw:text":
                         int span = integer(block, "span", 1, 16384);
@@ -121,20 +130,31 @@ final class TemplateRenderer {
         if (element.hasAttribute("sw:value")) {
             require(children(element).isEmpty() && element.getTextContent().trim().isEmpty(), "sw:value cannot be combined with cell content");
             value = Expressions.value(element.getAttribute("sw:value"), model);
-        } else value = content(element, model).trim();
+        } else if (element.getElementsByTagName("span").getLength()>0) {
+            RichText rich=RichText.create();
+            content(element,model,node,rich,null);
+            rich.trimTemplate();
+            value=rich;
+        } else {
+            StringBuilder text=new StringBuilder();
+            content(element,model,node,null,text);
+            value=text.toString().trim();
+        }
         sheet.cell(row, col, value, stylesheet.resolve(node), rows, cols);
     }
-    private String content(Element element, Map<String, Object> model) {
-        StringBuilder result = new StringBuilder();
+    private void content(Element element, Map<String,Object> model, StyleNode style, RichText rich, StringBuilder result) {
         NodeList nodes = element.getChildNodes();
         for (int i = 0; i < nodes.getLength(); i++) {
             Node child = nodes.item(i);
-            if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) result.append(child.getNodeValue());
+            String text=null;
+            if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) text=child.getNodeValue();
             else if (child instanceof Element) {
                 Element part = (Element) child;
                 if (part.getTagName().equals("sw:out")) {
                     Object value = Expressions.value(part.getAttribute("value"), model);
-                    if (value != null) result.append(value);
+                    if (value != null) text=value.toString();
+                } else if (part.getTagName().equals("span")) {
+                    content(part,model,node(part,style),rich,result);
                 } else if (part.getTagName().equals("sw:choose")) {
                     boolean selected = false, otherwise = false;
                     for (Element branch : children(part)) {
@@ -143,13 +163,16 @@ final class TemplateRenderer {
                         require(!otherwise, "otherwise must be last and unique");
                         otherwise = tag.equals("sw:otherwise");
                         if (!selected && (otherwise || Expressions.test(branch.getAttribute("test"), model))) {
-                            result.append(content(branch, model)); selected = true;
+                            content(branch,model,style,rich,result); selected = true;
                         }
                     }
-                } else throw error(part, "Only sw:out and sw:choose are supported inside cell content");
+                } else throw error(part, "Unsupported inline element");
+            }
+            if (text!=null) {
+                if (rich==null) result.append(text);
+                else rich.add(text,stylesheet.resolve(style));
             }
         }
-        return result.toString();
     }
     private boolean visible(Element element, Map<String, Object> model) {
         return !element.hasAttribute("sw:if") || Expressions.test(element.getAttribute("sw:if"), model);

@@ -181,4 +181,50 @@ public class SheetWeaveTest {
         byte[] result = SheetWeave.create().template(xml).bind("title", "Offline").build();
         assertTrue(part(result, "worksheets/sheet1.xml").contains(">Offline<"));
     }
+    @Test public void inlineRunsAndSheetOptionsInBothModes() throws Exception {
+        String xml = "<sw:workbook xmlns:sw='urn:sheetweave'><sw:property name='Owner' value='R&amp;D'/>"
+            + "<sw:sheet name='Test' show-grid-lines='false'><sw:ignore-error range='A1:A9' type='numberStoredAsText'/>"
+            + "<table><tr><td>0001</td><td>Hi <span class='red'><sw:out value='user'/>"
+            + "<span class='bold'>!</span></span> end</td></tr></table></sw:sheet></sw:workbook>";
+        for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            SheetWeave.create().template(xml).mode(mode).bind("user","A&B")
+                .stylesheet(".red {color:#FF0000;} .bold {font-weight:bold;}").writeTo(out);
+            String data=part(out.toByteArray(),"worksheets/sheet1.xml");
+            assertTrue(data.contains("showGridLines='0'"));
+            assertTrue(data.contains("sqref='A1:A9' numberStoredAsText='1'"));
+            assertTrue(data.indexOf("<ignoredErrors>")>data.indexOf("</sheetData>"));
+            assertEquals(4,data.split("<r>").length-1);
+            assertEquals(2,data.split("FFFF0000").length-1);
+            assertTrue(data.contains("<b val='1'/>"));
+            assertTrue(data.contains(">Hi </t>") && data.contains(">A&amp;B</t>") && data.contains("> end</t>"));
+            assertTrue(new String(out.toByteArray(),java.nio.charset.StandardCharsets.ISO_8859_1).contains("docProps/custom.xml"));
+        }
+    }
+
+    @Test public void directRichRowsAndErrorChecks() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (XlsxWriter book=new XlsxWriter(out)) {
+            XlsxWriter.Sheet sheet=book.sheet("Report").hideGridLines().freeze(1,1);
+            sheet.row(Cell.of(RichText.create().append("X",f->f.italic().fontSize(16)))
+                .attribute("color","#123456"));
+            sheet.ignoreErrors("a1",IgnoredError.FORMULA).ignoreErrors("A1",IgnoredError.EVAL_ERROR);
+            for (String bad:Arrays.asList("A0","XFE1","B2:A1","A1048577","A1'")) {
+                try { sheet.ignoreErrors(bad,IgnoredError.FORMULA); fail(bad); }
+                catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("range")); }
+            }
+            try { sheet.showGridLines(true); fail(); }
+            catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("gridlines")); }
+        }
+        String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+        assertTrue(xml.contains("topLeftCell='B2'") && xml.contains("showGridLines='0'"));
+        assertTrue(xml.contains("FF123456") && xml.contains("<i val='1'/>") && xml.contains("<sz val='16'/>"));
+        assertTrue(xml.contains("sqref='A1' evalError='1' formula='1'"));
+    }
+
+    @Test public void richTextLengthIsCheckedAcrossRuns() {
+        RichText text=RichText.create().append(new String(new char[32767]).replace((char)0,'a'));
+        try { text.append("x"); fail(); }
+        catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("limit")); }
+    }
 }

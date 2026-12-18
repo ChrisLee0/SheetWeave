@@ -15,6 +15,11 @@ import javax.xml.transform.stream.StreamSource;
 /** Entry point. Builders are not thread-safe; each build creates an independent workbook. */
 public final class SheetWeave {
     private String template;
+    private final Map<String,String> properties=new LinkedHashMap<>();
+    public SheetWeave property(String name,String value) {
+        properties.put(Objects.requireNonNull(name),Objects.requireNonNull(value));
+        return this;
+    }
     private Stylesheet stylesheet = Stylesheet.parse("");
     private final Map<String, Object> model = new HashMap<String, Object>();
     private SheetWeave() {}
@@ -102,6 +107,7 @@ public final class SheetWeave {
     private void render(OutputStream output) throws IOException {
         Document document = parseTemplate();
         try (XlsxWriter workbook = new XlsxWriter(output)) {
+            properties.forEach(workbook::property);
             new TemplateRenderer(workbook, stylesheet).render(document.getDocumentElement(), new HashMap<>(model));
         } catch (UncheckedIOException e) { throw e.getCause(); }
     }

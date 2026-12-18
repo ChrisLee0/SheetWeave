@@ -166,7 +166,7 @@ A complete runnable example is in [`examples/SalesReport.java`](examples/SalesRe
 | `sw:choose`, `sw:when test="..."`, `sw:otherwise` | First matching textual branch inside a cell/text block |
 | `sw:out value="note"` | Convert a scalar to inline text |
 
-Conditions on individual cells are rejected to avoid column shifts. Nesting tables inside cells is not supported. Sections render in source order, including `tfoot`. Cell content supports literal text, `sw:out` and `sw:choose`; arbitrary inline HTML is not supported. A `sw:value` cell must otherwise be empty. Text content is trimmed at its outer edges.
+Conditions on individual cells are rejected to avoid column shifts. Nesting tables inside cells is not supported. Sections render in source order, including `tfoot`. Cell content supports literal text, nested `span`, `sw:out` and `sw:choose`; arbitrary inline HTML is not supported. A `sw:value` cell must otherwise be empty. Text content is trimmed at its outer edges.
 
 ## Expressions and data types
 
@@ -217,7 +217,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the design and staged roa
 
 - XML parser rejects DOCTYPE, external entities and external schema access.
 - Stylesheets and templates are application-owned configuration, not an untrusted public upload service. This is not a resource-exhaustion sandbox.
-- Streaming retains the template DOM, bound model, current row, sheet names, style cache and merge references (100,000 per sheet). Avoid per-row merges and preloading data. Text uses inline strings. Merged values and styles are written at the top left.
+- Streaming retains the template DOM, bound model, current row, sheet names, style cache, ignored error ranges, custom properties and merge references (100,000 per sheet). Avoid per-row merges and preloading data. Text uses inline strings. Merged values and styles are written at the top left.
 - A merged area is limited to 1,000,000 physical cells; distinct styles to 10,000 per workbook.
 - No automatic width/height measurement. Fonts and wrapping depend on the spreadsheet viewer.
 - The sheet has one shared column grid. Independent nested/side-by-side table grids are not implemented.
@@ -231,3 +231,35 @@ Run `mvn clean verify` before submitting a pull request. Add ZIP and XML asserti
 ## License
 
 MIT.
+
+## Rich text, gridlines and error checks / 富文本与工作表设置
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:property name="Source" value="Orders"/>
+  <sw:sheet name="Report" show-grid-lines="false" freeze-rows="1">
+    <sw:ignore-error range="A2:A1048576" type="numberStoredAsText"/>
+    <table>
+      <tr><th>ID</th><th>Status</th></tr>
+      <tr sw:each="order : orders">
+        <td sw:value="order.id"/>
+        <td>Status: <span class="alert"><sw:out value="order.status"/></span></td>
+      </tr>
+    </table>
+  </sw:sheet>
+</sw:workbook>
+```
+
+```scss
+.alert { color: #CC0000; font-weight: bold; font-size: 14pt; }
+```
+
+See [RichReport.java](examples/RichReport.java) for the equivalent Java APIs.
+Both output modes use inline runs. Font family, size, color, bold and italic can vary within a cell. Background, alignment and number format apply to the entire cell.
+Use `Cell.of(value).attribute("background-color","#FFEEDD")` to override supported style keys.
+Use `sw:value` to bind a RichText object directly. The combined text limit is 32,767 UTF-16 units.
+Workbook properties are strings. A template property supersedes a same-name builder property.
+Use `hideGridLines()` before the first row. This changes the worksheet view only.
+Use `ignoreErrors("A2:A100", IgnoredError.NUMBER_STORED_AS_TEXT)` before switching sheets.
+Checks affect Excel indicators only. Keep identifiers as strings to preserve leading zeros.
+Prefer a single rectangle over thousands of individual references. Repeated declarations for the same range combine checks.
