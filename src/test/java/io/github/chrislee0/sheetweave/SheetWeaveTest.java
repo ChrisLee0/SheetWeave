@@ -28,7 +28,7 @@ public class SheetWeaveTest {
         String sheet = part(out.toByteArray(), "worksheets/sheet1.xml");
         String styles = part(out.toByteArray(), "styles.xml");
         for (String value : Arrays.asList("count='3'", "A3:A4", "B3:C3", ">A<", ">12345.67<", "大额", "普通",
-                "备注：已复核", "width='22.0'", "ySplit='4'")) assertTrue(value, sheet.contains(value));
+                "备注：已复核", "width='22.7109375'", "ySplit='4'")) assertTrue(value, sheet.contains(value));
         assertFalse(sheet.contains("hidden"));
         assertTrue(styles.contains("#,##0.00"));
         assertTrue(styles.contains("FF305496"));
@@ -365,8 +365,46 @@ public class SheetWeaveTest {
             catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("freeze")); }
         }
         String first = part(out.toByteArray(),"worksheets/sheet1.xml");
-        assertTrue(first.contains("topLeftCell='A2'") && first.contains("width='12.0'"));
+        assertTrue(first.contains("topLeftCell='A2'") && first.contains("width='12.7109375'"));
         assertTrue(part(out.toByteArray(),"worksheets/sheet2.xml").contains("topLeftCell='C4'"));
         assertTrue(part(out.toByteArray(),"worksheets/sheet3.xml").contains("topLeftCell='B1'"));
+    }
+    @Test public void widthRoundTripNeverRoundsDown() {
+        for (int p=1;p<=1785;p++) {
+            double raw=ColumnWidths.rawForPixels(p);
+            assertEquals(p,(int)((256*raw+128/7)*7/256));
+        }
+        for (int i=1;i<=25429;i++) {
+            int p=ColumnWidths.pixelsForCharacters(i/100.0);
+            assertTrue(ColumnWidths.displayedHundredths(p)>=i);
+            assertTrue(ColumnWidths.displayedHundredths(p-1)<i);
+        }
+        assertEquals(89,ColumnWidths.pixelsForCharacters(12));
+        assertEquals(90,ColumnWidths.pixelsForCharacters(12.01));
+        assertEquals(91,ColumnWidths.pixelsForCharacters(12.285));
+        assertEquals(6,ColumnWidths.pixelsForCharacters(0.5));
+    }
+
+    @Test public void widthUnitsAndBounds() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (XlsxWriter book=new XlsxWriter(out)) {
+            XlsxWriter.Sheet s=book.sheet("Data");
+            for (double value:new double[]{0,-1,254.30,255,Double.NaN,Double.POSITIVE_INFINITY}) {
+                try { s.width(12,value); fail(); } catch(SheetWeaveException expected) { }
+            }
+            s.width(12).widthPixels(100).widthRaw(12);
+        }
+        String data=part(out.toByteArray(),"worksheets/sheet1.xml");
+        assertTrue(data.contains("min='1' max='1' width='12.7109375'"));
+        assertTrue(data.contains("min='2' max='2' width='14.28515625'"));
+        assertTrue(data.contains("min='3' max='3' width='12.0'"));
+        String prefix="<sw:workbook xmlns:sw='urn:sheetweave'><sw:sheet name='A' ";
+        String suffix="/></sw:workbook>";
+        fails(prefix+"widths='12' widths-raw='12'"+suffix,"only one");
+        fails(prefix+"widths-pixels='1786'"+suffix,"Pixel width");
+        for (String attr:Arrays.asList("widths-raw='12'","widths-pixels='84'")) {
+            byte[] bytes=SheetWeave.create().template(prefix+attr+suffix).build();
+            assertTrue(part(bytes,"worksheets/sheet1.xml").contains("width='12.0'"));
+        }
     }
 }

@@ -178,10 +178,26 @@ public final class XlsxWriter implements Closeable {
             return this;
         }
 
+        /** Target Excel character count, rounded up to a representable display width. */
         public Sheet width(double... values) {
+            double[] raw=new double[values.length];
+            for (int i=0;i<values.length;i++) raw[i]=ColumnWidths.rawForPixels(ColumnWidths.pixelsForCharacters(values[i]));
+            return widthRaw(raw);
+        }
+
+        /** Total integer pixels including padding, at the reference font and DPI. */
+        public Sheet widthPixels(int... values) {
+            double[] raw=new double[values.length];
+            for (int i=0;i<values.length;i++) raw[i]=ColumnWidths.rawForPixels(values[i]);
+            return widthRaw(raw);
+        }
+
+        /** Write unmodified SpreadsheetML column widths. */
+        public Sheet widthRaw(double... values) {
             active();
+            check(!started && values.length<=16384-widths,"Too many columns or late width");
+            for (double w:values) check(w>0 && w<=255,"Raw width must be > 0 and <= 255");
             for (double w : values) {
-                check(!started && widths<16384 && w>0 && w<=255,"Invalid or late width");
                 widths++;
                 columns.append("<col min='"+widths+"' max='"+widths+"' width='"+w+"' customWidth='1'/>");
             }

@@ -100,7 +100,14 @@
     <xs:attributeGroup ref="sw:Style"/>
     <xs:attribute name="name" type="sw:SheetName" use="required"/>
     <xs:attribute name="widths" type="sw:Widths">
-      <xs:annotation><xs:documentation>按列设置宽度，例如 22,18,18。每列大于 0 且不超过 255。</xs:documentation></xs:annotation>
+      <xs:annotation><xs:documentation>目标显示字符数，例如 22,18,18。按参考字体向上取可显示值，最大 254.29。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="widths-pixels">
+      <xs:annotation><xs:documentation>总像素宽度，整数 1–1785。三种宽度属性任选一种。</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="\s*[0-9]+\s*(,\s*[0-9]+\s*)*"/></xs:restriction></xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="widths-raw" type="sw:Widths">
+      <xs:annotation><xs:documentation>原始 OOXML 宽度，大于 0 且不超过 255。保留旧版布局。</xs:documentation></xs:annotation>
     </xs:attribute>
     <xs:attribute name="show-grid-lines" type="xs:boolean"/>
     <xs:attribute name="freeze-rows" type="sw:FreezeRows"/>

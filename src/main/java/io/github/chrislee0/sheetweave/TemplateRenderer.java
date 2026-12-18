@@ -30,13 +30,20 @@ final class TemplateRenderer {
             sheet = workbook.sheet(name); rowIndex = 0;
             String grid=element.getAttribute("show-grid-lines");
             if ("false".equals(grid) || "0".equals(grid)) sheet.hideGridLines();
-            if (element.hasAttribute("widths")) {
-                String[] widths = element.getAttribute("widths").split(",", -1);
-                require(widths.length <= 16384, "Too many columns");
-                for (int i = 0; i < widths.length; i++) {
-                    double width = Double.parseDouble(widths[i].trim());
-                    require(Double.isFinite(width) && width > 0 && width <= 255, "Widths must be > 0 and <= 255 characters");
-                    sheet.width(width);
+            boolean configured=false;
+            for (String key : Arrays.asList("widths","widths-pixels","widths-raw")) {
+                if (!element.hasAttribute(key)) continue;
+                require(!configured,"Specify only one width unit per sheet");
+                configured=true;
+                String[] widths=element.getAttribute(key).split(",",-1);
+                require(widths.length<=16384,"Too many columns");
+                for (String item : widths) {
+                    double width=Double.parseDouble(item.trim());
+                    if (key.equals("widths-pixels")) {
+                        require(width==Math.rint(width),"Pixel width must be an integer");
+                        sheet.widthPixels((int)width);
+                    } else if (key.equals("widths-raw")) sheet.widthRaw(width);
+                    else sheet.width(width);
                 }
             }
             sheet.freeze(integer(element, "freeze-cols", 0, 16383), integer(element, "freeze-rows", 0, 1048575));
