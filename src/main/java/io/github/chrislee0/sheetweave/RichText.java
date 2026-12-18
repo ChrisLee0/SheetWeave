@@ -2,7 +2,8 @@ package io.github.chrislee0.sheetweave;
 
 import java.util.*;
 import java.util.function.Consumer;
-import static io.github.chrislee0.sheetweave.XlsxWriter.*;
+import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
+import static io.github.chrislee0.sheetweave.CellXml.escape;
 
 /** Inline rich text. Each append adds a run, never a shared-string entry. */
 public final class RichText {
@@ -70,18 +71,16 @@ public final class RichText {
             if (r.text.isEmpty()) continue;
             Map<String,String> f=new HashMap<>(base);
             f.putAll(r.attrs);
-            String size=f.getOrDefault("font-size","11pt");
-            String color=f.get("color");
-            String weight=f.getOrDefault("font-weight","normal");
-            String italic=f.getOrDefault("font-style","normal");
-            check(weight.matches("bold|normal") && italic.matches("italic|normal"),"Invalid run font style");
-            check(size.matches("[1-9][0-9]{0,2}pt") && Integer.parseInt(size.replace("pt",""))<=409,"Invalid run font size");
+            String size = Styles.fontSize(f.getOrDefault("font-size", "11pt"));
+            String color = f.get("color");
+            boolean bold = Styles.enabled(f.getOrDefault("font-weight", "normal"), "bold");
+            boolean italic = Styles.enabled(f.getOrDefault("font-style", "normal"), "italic");
             if (color!=null) color=Colors.hex(color);
             xml.append("<r><rPr><rFont val='").append(escape(f.getOrDefault("font-family","Calibri"))).append("'/>");
-            xml.append("<b val='").append(weight.equals("bold")?1:0).append("'/><i val='")
-                .append(italic.equals("italic")?1:0).append("'/>");
+            xml.append("<b val='").append(bold ? 1 : 0).append("'/><i val='")
+                .append(italic ? 1 : 0).append("'/>");
             if (color!=null) xml.append("<color rgb='FF").append(color.substring(1)).append("'/>");
-            xml.append("<sz val='").append(size.replace("pt","")).append("'/></rPr><t xml:space='preserve'>")
+            xml.append("<sz val='").append(size).append("'/></rPr><t xml:space='preserve'>")
                 .append(escape(r.text)).append("</t></r>");
         }
         return xml.length()==0?"<t/>":xml.toString();

@@ -282,7 +282,7 @@ Use `id` and space-separated `class` names on layout elements. Heights are integ
 </tr>
 ```
 
-- Bind an `Iterable` or array with `bind("items", items)`. Arrays are copied to a list. Prefer lazy iterables for large datasets. An empty collection writes no detail rows. A null loop source is invalid.
+- Bind an `Iterable` or array with `bind("items", items)`. Object and primitive arrays are traversed directly without copying the full array. Prefer lazy iterables for large datasets. An empty collection writes no detail rows. A null loop source is invalid.
 - `pos.index` starts at zero, `pos.number` starts at one, `pos.first` identifies the first item and `pos.even` uses the one-based number. Filtering happens after numbering. Filter upstream for consecutive visible numbers.
 - A false `sw:if` consumes no row. Conditional cells would shift columns, so use `sw:choose` inside a fixed cell instead.
 - `sw:value` preserves the data type and requires an empty element. `sw:out` interpolates text, as in `<td>Customer: <sw:out value="item.name"/></td>`. Outer whitespace is trimmed. Whitespace between runs can remain.
@@ -415,6 +415,38 @@ sheet.ignoreErrors("C2", IgnoredError.FORMULA, IgnoredError.EVAL_ERROR);
 - `freeze(columns, rows)` takes columns first. `freezeTopRow()` freezes the first row, `freezeTopRow(3)` freezes three and `freezeTopRow(0)` clears the row freeze. All three preserve frozen columns. Omit unused freeze directions in XML.
 - `hideGridLines()` is equivalent to `showGridLines(false)`. Set widths, gridlines and panes before the first row, including title rows.
 - `property(name, value)` stores string metadata. Both builders accept it. A template property overrides an identically named Java property. Avoid names differing only in case and never store secrets here.
+
+### Keep widths beside header labels
+
+Move each Header or th together with its width when reordering columns. Omit a width to keep the existing or default column size.
+
+```java
+Header[] columns = {
+    Header.of("ID", 12),
+    Header.of("Customer", 28),
+    Header.pixels("Status", 100),
+    Header.raw("Date", 16),
+    Header.of("Notes")
+};
+book.sheet("Orders").freezeTopRow(2)
+    .title("Orders", columns.length)
+    .header(columns)
+    .row("001", "Alice", "Open", LocalDate.now(), "Review");
+```
+
+```xml
+<table>
+  <tr>
+    <th width="12">ID</th>
+    <th width="28">Customer</th>
+    <th width-pixels="100">Status</th>
+    <th width-raw="16">Date</th>
+    <th>Notes</th>
+  </tr>
+</table>
+```
+
+Call `sheet.header(Header.of("ID", 12), Header.of("Name", 28))` directly or pass an array. Headers default to bold. Use `sheet.header(styleMap, columns)` for a custom row style. Write the header first or after one title row. In XML declare widths on static th elements before loop rows. Row spans reserve columns. A colspan width applies to each covered column, so set widths on leaf headers for different sizes. Conflicting widths on one physical column raise an error. Data still follows argument order.
 
 ### Column widths
 

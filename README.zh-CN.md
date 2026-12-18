@@ -284,7 +284,7 @@ report.validateTemplate();  // 不访问模型或输出文件
 </tr>
 ```
 
-- `bind("items", items)` 支持 `Iterable` 和数组。数组会被复制进列表。大数据优先使用惰性 `Iterable`。循环源不能为 `null`，空集合会生成零行明细。
+- `bind("items", items)` 支持 `Iterable` 和数组。对象数组和基本类型数组按需遍历，无须复制整个数组。大数据优先使用惰性 `Iterable`。循环源不能为 `null`，空集合会生成零行明细。
 - `pos.index` 从 0 开始，`pos.number` 从 1 开始，`pos.first` 表示第一项，`pos.even` 表示从 1 开始的偶数项。索引在过滤之前计算。若要求可见行连续编号，先在 Java 或 SQL 中过滤。
 - `sw:if` 为假时整块不占行。不能直接在 `td` 上使用它，否则列会错位。要保留列但切换内容，用 `sw:choose`。
 - `sw:value` 将值按原类型写入，此时标签体必须为空。`sw:out` 用于拼接字符串，如 `<td>客户：<sw:out value="item.name"/></td>`。模板会去除整个单元格文本的首尾空白，段落之间的空白可能保留。
@@ -421,6 +421,38 @@ sheet.ignoreErrors("C2", IgnoredError.FORMULA, IgnoredError.EVAL_ERROR);
 - `hideGridLines()` 等价于 `showGridLines(false)`。这只改变工作表视图。列宽、冻结和网格线都要在第一行之前设置，包括标题行。
 - `property(name, value)` 保存工作簿级字符串元数据，也可用 `SheetWeave.create().property(...)`。模板 `sw:property` 在生成时覆盖完全同名的 Java 设置。避免用仅大小写不同的名称。不要把密钥放在文档属性中。
 - `ignoreErrors` 在切换工作表前均可调用。每次传入一个 A1 坐标或一个矩形，如 `B2:D500`。同一范围的多次设置会合并。优先按列或连续区域声明，减少元数据占用。该 API 仅控制 Excel 背景检查提示，不能修复错误、转换数据或吞掉 Java 异常。
+
+### 按表头设置列宽
+
+把列名和宽度放在一起。增删或移动列时，直接移动对应的 Header 或 th。省略宽度就沿用已有设置或工作表默认值。
+
+```java
+Header[] columns = {
+    Header.of("ID", 12),
+    Header.of("Customer", 28),
+    Header.pixels("Status", 100),
+    Header.raw("Date", 16),
+    Header.of("Notes")
+};
+book.sheet("Orders").freezeTopRow(2)
+    .title("Orders", columns.length)
+    .header(columns)
+    .row("001", "Alice", "Open", LocalDate.now(), "Review");
+```
+
+```xml
+<table>
+  <tr>
+    <th width="12">ID</th>
+    <th width="28">Customer</th>
+    <th width-pixels="100">Status</th>
+    <th width-raw="16">Date</th>
+    <th>Notes</th>
+  </tr>
+</table>
+```
+
+Java 可直接写 `sheet.header(Header.of("ID", 12), Header.of("Name", 28))`。表头默认粗体，传 `sheet.header(styleMap, columns)` 自定义整行样式。表头放在首行或单行标题后。XML 在循环前的静态 th 上声明列宽，自动跳过 rowspan 占位。colspan 上的宽度应用于所跨的每列，想分别设置时请写在下级表头。整张工作表共用列宽，同列指定不同宽度会报错。数据行仍按传参顺序写入。
 
 ### 三种列宽单位
 

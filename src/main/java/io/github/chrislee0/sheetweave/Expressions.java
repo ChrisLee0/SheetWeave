@@ -4,63 +4,117 @@ import java.beans.*;
 import java.lang.reflect.*;
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.regex.*;
 
-/** Restricted expressions: literals, property paths and one comparison or negation. No method calls. */
+/** Parse the restricted expression language once. Only values are read during iteration. */
 final class Expressions {
+    interface Value {
+        Object get(Map<String, Object> model);
+    }
+
+    private static final Pattern NUMBER = Pattern.compile("-?\\d+(\\.\\d+)?");
+    private static final Pattern PATH = Pattern.compile("[a-zA-Z_]\\w*(\\.[a-zA-Z_]\\w*)*");
     private static final Pattern COMPARE = Pattern.compile("^([a-zA-Z_][\\w.]*)\\s*(==|!=|>=|<=|>|<)\\s*(.+)$");
-    static Object value(String expression, Map<String, Object> model) {
-        String text = expression.trim();
-        if (text.equals("null")) return null;
-        if (text.equals("true") || text.equals("false")) return Boolean.valueOf(text);
-        if (text.matches("-?\\d+(\\.\\d+)?")) return new BigDecimal(text);
+
+    // Associate metadata with the actual DTO class, including its class loader. Never cache row values.
+    private static final ClassValue<Map<String, Method>> GETTERS = new ClassValue<Map<String, Method>>() {
+        @Override protected Map<String, Method> computeValue(Class<?> type) {
+            Map<String, Method> methods = new HashMap<>();
+            try {
+                for (PropertyDescriptor property : Introspector.getBeanInfo(type).getPropertyDescriptors()) {
+                    if (property.getReadMethod() != null) methods.put(property.getName(), property.getReadMethod());
+                }
+            } catch (IntrospectionException e) {
+                throw new SheetWeaveException("Cannot inspect " + type.getName(), e);
+            }
+            return methods;
+        }
+    };
+
+    static Value value(String source) {
+        String text = source.trim();
+        if (text.equals("null")) return model -> null;
+        if (text.equals("true")) return model -> true;
+        if (text.equals("false")) return model -> false;
+        if (NUMBER.matcher(text).matches()) {
+            BigDecimal number = new BigDecimal(text);
+            return model -> number;
+        }
         if (text.length() >= 2 && ((text.startsWith("'") && text.endsWith("'")) ||
-            (text.startsWith("\"") && text.endsWith("\"")))) return text.substring(1, text.length() - 1);
-        if (!text.matches("[a-zA-Z_][\\w]*(\\.[a-zA-Z_][\\w]*)*"))
-            throw new SheetWeaveException("Unsupported expression: " + expression);
-        Object current = model;
-        for (String part : text.split("\\.")) {
-            if (part.equals("class") || part.equals("classLoader")) throw new SheetWeaveException("Forbidden property: " + part);
-            if (current == null) throw new SheetWeaveException("Null intermediate property in: " + expression);
-            if (current instanceof Map) {
-                Map<?, ?> map = (Map<?, ?>) current;
-                if (!map.containsKey(part)) throw new SheetWeaveException("Unknown property: " + expression);
-                current = map.get(part);
-            } else {
-                try {
-                    Method getter = null;
-                    for (PropertyDescriptor pd : Introspector.getBeanInfo(current.getClass()).getPropertyDescriptors())
-                        if (pd.getName().equals(part)) getter = pd.getReadMethod();
-                    if (getter == null) throw new SheetWeaveException("Unknown property: " + expression);
-                    current = getter.invoke(current);
-                } catch (IntrospectionException | IllegalAccessException | InvocationTargetException ex) {
-                    throw new SheetWeaveException("Cannot read: " + expression, ex);
+                (text.startsWith("\"") && text.endsWith("\"")))) {
+            String literal = text.substring(1, text.length() - 1);
+            return model -> literal;
+        }
+        // Preserve lazy failures for unreachable branches and empty loops.
+        if (!PATH.matcher(text).matches())
+            return model -> { throw new SheetWeaveException("Unsupported expression: " + source); };
+        String[] path = text.split("\\.");
+        for (String name : path) {
+            if (name.equals("class") || name.equals("classLoader"))
+                return model -> { throw new SheetWeaveException("Forbidden property: " + name); };
+        }
+        return model -> {
+            Object current = model;
+            for (String name : path) current = read(current, name, source);
+            return current;
+        };
+    }
+
+    private static Object read(Object target, String name, String source) {
+        if (target == null) throw new SheetWeaveException("Null intermediate property in: " + source);
+        if (target instanceof Map) {
+            Map<?, ?> map = (Map<?, ?>) target;
+            Object result = map.get(name);
+            if (result != null || map.containsKey(name)) return result;
+        } else {
+            Method getter = GETTERS.get(target.getClass()).get(name);
+            if (getter != null) {
+                try { return getter.invoke(target); }
+                catch (ReflectiveOperationException ex) {
+                    throw new SheetWeaveException("Cannot read: " + source, ex);
                 }
             }
         }
-        return current;
+        throw new SheetWeaveException("Unknown property: " + source);
     }
-    static boolean test(String expression, Map<String, Object> model) {
+
+    static Predicate<Map<String, Object>> condition(String expression) {
         String text = expression.trim();
-        if (text.startsWith("!")) return !test(text.substring(1), model);
+        if (text.startsWith("!")) return condition(text.substring(1)).negate();
         Matcher match = COMPARE.matcher(text);
-        if (!match.matches()) {
-            Object result = value(text, model);
+        if (match.matches()) {
+            Value left = value(match.group(1)), right = value(match.group(3));
+            String op = match.group(2);
+            return model -> compare(left.get(model), right.get(model), op, text);
+        }
+        Value flag = value(text);
+        return model -> {
+            Object result = flag.get(model);
             if (!(result instanceof Boolean)) throw new SheetWeaveException("Condition must be boolean: " + text);
             return (Boolean) result;
-        }
-        Object left = value(match.group(1), model), right = value(match.group(3), model);
-        String op = match.group(2);
-        boolean numbers = left instanceof Number && right instanceof Number;
-        boolean equal = numbers ? decimal(left).compareTo(decimal(right)) == 0 : Objects.equals(left, right);
-        if (op.equals("==")) return equal;
-        if (op.equals("!=")) return !equal;
-        if (!numbers) throw new SheetWeaveException("Ordered comparison requires two numbers: " + text);
-        int comparison = decimal(left).compareTo(decimal(right));
-        if (op.equals(">")) return comparison > 0;
-        if (op.equals("<")) return comparison < 0;
-        if (op.equals(">=")) return comparison >= 0;
-        return comparison <= 0;
+        };
     }
-    private static BigDecimal decimal(Object value) { return new BigDecimal(value.toString()); }
+
+    private static boolean compare(Object left, Object right, String op, String text) {
+        if (!(left instanceof Number && right instanceof Number)) {
+            if (op.equals("==")) return Objects.equals(left, right);
+            if (op.equals("!=")) return !Objects.equals(left, right);
+            throw new SheetWeaveException("Ordered comparison requires two numbers: " + text);
+        }
+        int comparison = decimal(left).compareTo(decimal(right));
+        switch (op) {
+            case "==": return comparison == 0;
+            case "!=": return comparison != 0;
+            case ">": return comparison > 0;
+            case "<": return comparison < 0;
+            case ">=": return comparison >= 0;
+            case "<=": return comparison <= 0;
+            default: throw new AssertionError(op);
+        }
+    }
+
+    private static BigDecimal decimal(Object value) {
+        return value instanceof BigDecimal ? (BigDecimal) value : new BigDecimal(value.toString());
+    }
 }

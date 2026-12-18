@@ -2,6 +2,12 @@ package io.github.chrislee0.sheetweave;
 
 /** Invalid template, expression or stylesheet. */
 public final class SheetWeaveException extends IllegalArgumentException {
+    private static final long serialVersionUID = 1L;
+
+    static void check(boolean ok, String message) {
+        if (!ok) throw new SheetWeaveException(message);
+    }
+
     public SheetWeaveException(String message) { super(message); }
     public SheetWeaveException(String message, Throwable cause) { super(message, cause); }
 }
