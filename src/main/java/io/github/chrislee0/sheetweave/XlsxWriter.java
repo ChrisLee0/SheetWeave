@@ -165,6 +165,12 @@ public final class XlsxWriter implements Closeable {
         private Sheet() {}
         private void active() { check(!closed && current==this, "Sheet closed"); }
 
+        /** Freeze the first row without changing frozen columns. */
+        public Sheet freezeTopRow() { return freezeTopRow(1); }
+
+        /** Freeze the first n rows. Zero clears the row freeze. Call before writing rows. */
+        public Sheet freezeTopRow(int rows) { return freeze(x, rows); }
+
         public Sheet freeze(int cols, int rows) {
             active();
             check(!started && cols>=0 && cols<16384 && rows>=0 && rows<1048576,"Invalid or late freeze");

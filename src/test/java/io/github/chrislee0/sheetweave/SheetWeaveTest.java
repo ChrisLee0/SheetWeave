@@ -349,4 +349,24 @@ public class SheetWeaveTest {
         assertTrue(part(out.toByteArray(),"styles.xml").contains("FF1E90FF"));
         assertTrue(part(out.toByteArray(),"worksheets/sheet1.xml").contains("FF008000"));
     }
+
+    @Test public void freezeTopRowPreservesColumnsAndValidatesTiming() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XlsxWriter book = new XlsxWriter(out)) {
+            book.sheet("First").width(12).freezeTopRow().row("Title");
+            book.sheet("Three").freeze(2, 1).freezeTopRow(3).row("Title");
+            XlsxWriter.Sheet sheet = book.sheet("Clear").freeze(1, 2).freezeTopRow(0);
+            for (int invalid : new int[]{-1, 1048576}) {
+                try { sheet.freezeTopRow(invalid); fail(); }
+                catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("freeze")); }
+            }
+            sheet.row("Title");
+            try { sheet.freezeTopRow(); fail(); }
+            catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("freeze")); }
+        }
+        String first = part(out.toByteArray(),"worksheets/sheet1.xml");
+        assertTrue(first.contains("topLeftCell='A2'") && first.contains("width='12.0'"));
+        assertTrue(part(out.toByteArray(),"worksheets/sheet2.xml").contains("topLeftCell='C4'"));
+        assertTrue(part(out.toByteArray(),"worksheets/sheet3.xml").contains("topLeftCell='B1'"));
+    }
 }

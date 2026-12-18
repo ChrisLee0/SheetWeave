@@ -414,6 +414,8 @@ sheet.ignoreErrors("C2", IgnoredError.FORMULA, IgnoredError.EVAL_ERROR);
 ```
 
 - `width` 每次从尚未配置的下一列继续追加。单位约为字符宽度，范围大于 0 且不超过 255。`freeze(列数, 行数)` 先列后行。`freeze(0, 1)` 仅冻结首行。XML 里不冻结的方向直接省略。
+- `sheet.freezeTopRow()` 冻结首行，`sheet.freezeTopRow(3)` 冻结顶部三行，`sheet.freezeTopRow(0)` 取消冻结行。这些方法保留已冻结的列，必须在写入首行前调用。例如 `book.sheet("订单").width(12).freezeTopRow().row("编号");`。
+- `width(12)` 和 XML 的 `widths="12"` 会原样写入 OOXML 列宽。Excel 界面显示的字符数需扣除留白。以最大数字宽度 7 像素为例，写入 12 对应约 84 像素或 11.29 个字符。该环境下可用 `width(12.7109375)` 对应 12 个字符。请勿假定跨设备像素一致。详见 [Microsoft 列宽算法](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.column?view=openxml-3.0.1)。
 - `hideGridLines()` 等价于 `showGridLines(false)`。这只改变工作表视图。列宽、冻结和网格线都要在第一行之前设置，包括标题行。
 - `property(name, value)` 保存工作簿级字符串元数据，也可用 `SheetWeave.create().property(...)`。模板 `sw:property` 在生成时覆盖完全同名的 Java 设置。避免用仅大小写不同的名称。不要把密钥放在文档属性中。
 - `ignoreErrors` 在切换工作表前均可调用。每次传入一个 A1 坐标或一个矩形，如 `B2:D500`。同一范围的多次设置会合并。优先按列或连续区域声明，减少元数据占用。该 API 仅控制 Excel 背景检查提示，不能修复错误、转换数据或吞掉 Java 异常。
