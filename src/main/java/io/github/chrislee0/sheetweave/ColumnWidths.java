@@ -17,7 +17,7 @@ final class ColumnWidths {
         return width;
     }
 
-    static void configure(Element element, XlsxWriter.Sheet sheet) {
+    static void configure(Element element, WorkbookWriter.Sheet sheet) {
         double[] widths = read(element, "widths");
         if (widths.length > 0) sheet.widthRaw(widths);
     }

@@ -35,6 +35,9 @@ public final class SheetWeave {
     private Mode mode = Mode.MEMORY;
     public SheetWeave mode(Mode value) { mode = Objects.requireNonNull(value); return this; }
 
+    private ExcelFormat format = ExcelFormat.XLSX;
+    public SheetWeave format(ExcelFormat value) { format = Objects.requireNonNull(value); return this; }
+
     private Path tempDirectory;
 
     /** Optional staging directory. Defaults to the JVM temporary directory. */
@@ -45,10 +48,10 @@ public final class SheetWeave {
 
     /** Render now and transfer later. The caller must close the returned file. */
     public TempWorkbook stage() throws IOException {
-        return TempWorkbook.generate(tempDirectory, this::render);
+        return TempWorkbook.generate(tempDirectory, format, out -> render(out, Mode.TEMP_FILE));
     }
 
-    /** Materialize a reusable XLSX snapshot. */
+    /** Materialize a reusable workbook snapshot. */
     public byte[] build() {
         try { return buffer().toByteArray(); }
         catch (IOException e) { throw new UncheckedIOException(e); }
@@ -56,14 +59,14 @@ public final class SheetWeave {
 
     private ByteArrayOutputStream buffer() throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        render(buffer);
+        render(buffer, Mode.MEMORY);
         return buffer;
     }
 
     public void writeTo(OutputStream output) throws IOException {
         Objects.requireNonNull(output);
         if (mode == Mode.MEMORY) buffer().writeTo(output);
-        else if (mode == Mode.STREAMING) render(output);
+        else if (mode == Mode.STREAMING) render(output, Mode.STREAMING);
         else {
             try (TempWorkbook file = stage()) {
                 file.writeTo(output);
@@ -115,9 +118,9 @@ public final class SheetWeave {
         } catch (Exception ex) { throw new SheetWeaveException("Invalid XML template: " + ex.getMessage(), ex); }
     }
 
-    private void render(OutputStream output) throws IOException {
+    private void render(OutputStream output, Mode delivery) throws IOException {
         Document document = parseTemplate();
-        try (XlsxWriter workbook = new XlsxWriter(output)) {
+        try (WorkbookWriter workbook = format.writer(output, delivery, tempDirectory)) {
             properties.forEach(workbook::property);
             new TemplateRenderer(workbook, stylesheet, model).render(document.getDocumentElement());
         } catch (UncheckedIOException e) { throw e.getCause(); }

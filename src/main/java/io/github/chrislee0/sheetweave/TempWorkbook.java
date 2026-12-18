@@ -7,11 +7,15 @@ import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Completed compressed XLSX owned by the caller until close. */
+/** Completed compressed workbook owned by the caller until close. */
 public final class TempWorkbook implements Closeable {
     private static final Logger LOG = Logger.getLogger(TempWorkbook.class.getName());
     private static final String PREFIX = "sheetweave-";
-    private static final String SUFFIX = ".xlsx.part";
+    static Path createFile(Path directory, ExcelFormat format) throws IOException {
+        String suffix = "." + format.extension() + ".part";
+        return directory == null ? Files.createTempFile(PREFIX, suffix)
+            : Files.createTempFile(Files.createDirectories(directory), PREFIX, suffix);
+    }
     private final Path path;
     private boolean closed;
 
@@ -24,9 +28,12 @@ public final class TempWorkbook implements Closeable {
 
     /** Use a private staging directory. A null directory selects the JVM default. */
     public static TempWorkbook generate(Path directory, Generator generator) throws IOException {
+        return generate(directory, ExcelFormat.XLSX, generator);
+    }
+
+    public static TempWorkbook generate(Path directory, ExcelFormat format, Generator generator) throws IOException {
         Objects.requireNonNull(generator);
-        Path path = directory == null ? Files.createTempFile(PREFIX, SUFFIX)
-            : Files.createTempFile(Files.createDirectories(directory), PREFIX, SUFFIX);
+        Path path = createFile(directory, format);
         TempWorkbook file = new TempWorkbook(path);
         try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(path))) {
             generator.generate(out);
@@ -58,7 +65,7 @@ public final class TempWorkbook implements Closeable {
         Files.copy(path, Objects.requireNonNull(destination));
     }
 
-    private static boolean remove(Path file) throws IOException {
+    static boolean remove(Path file) throws IOException {
         try { return Files.deleteIfExists(file); }
         catch (IOException | SecurityException e) {
             LOG.log(Level.WARNING, "Could not delete temporary workbook " + file, e);
@@ -77,7 +84,7 @@ public final class TempWorkbook implements Closeable {
     public static int cleanupBefore(Path directory, Instant cutoff) throws IOException {
         Objects.requireNonNull(cutoff);
         int count = 0;
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, PREFIX + "*" + SUFFIX)) {
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, PREFIX + "*.{xlsx,xlsb}.part")) {
             for (Path file : files) {
                 if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
                         && Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(cutoff)

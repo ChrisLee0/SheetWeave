@@ -10,14 +10,14 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
 /** Prepare each sheet's static layout before consuming its data sources. */
 final class TemplateRenderer {
-    private final XlsxWriter workbook;
+    private final WorkbookWriter workbook;
     private final Stylesheet stylesheet;
     private final Map<String, Object> model;
     private final TableLayout layout = new TableLayout();
-    private XlsxWriter.Sheet sheet;
+    private WorkbookWriter.Sheet sheet;
     private int rowIndex;
 
-    TemplateRenderer(XlsxWriter workbook, Stylesheet stylesheet, Map<String, Object> model) {
+    TemplateRenderer(WorkbookWriter workbook, Stylesheet stylesheet, Map<String, Object> model) {
         this.workbook = workbook;
         this.stylesheet = stylesheet;
         this.model = model;
@@ -36,13 +36,14 @@ final class TemplateRenderer {
 
     private void renderSheet(Element element, StyleNode parent) {
         sheet = workbook.sheet(element.getAttribute("name"));
+        if (element.hasAttribute("used-range")) sheet.usedRange(element.getAttribute("used-range"));
         rowIndex = 0;
         String grid = element.getAttribute("show-grid-lines").trim();
         if ("false".equals(grid) || "0".equals(grid)) sheet.hideGridLines();
         ColumnWidths.configure(element, sheet);
         sheet.freeze(integer(element, "freeze-cols", 0), integer(element, "freeze-rows", 0));
 
-        // OOXML requires all column widths before the first row, even when a title precedes a table.
+        // Both encodings require all column widths before the first row, even when a title precedes a table.
         List<Runnable> blocks = new ArrayList<>();
         for (Element block : children(element)) {
             if (!visible(block)) continue;

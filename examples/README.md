@@ -12,3 +12,13 @@ java -cp "target/examples:target/classes" SalesReport
 Open `target/sales.xlsx`. Windows uses `;` instead of `:` as the classpath separator; you can also run `SalesReport.main` from an IDE with this Maven project on its classpath.
 
 The template and stylesheet are shared with round-trip tests in `src/test/resources` to keep examples exercised by CI.
+
+## One million rows
+
+```sh
+javac -encoding UTF-8 -cp target/classes -d target/examples examples/StreamingReport.java
+java -Xmx32m -cp target/examples:target/classes StreamingReport XLSX
+java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
+```
+
+Compare `target/large.xlsx` and `target/large.xlsb`. Each contains 1,000,001 data rows across two sheets. The first page ends with ID 999999. The second page includes ID 1000000 and the total.

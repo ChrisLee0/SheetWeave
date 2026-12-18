@@ -60,6 +60,11 @@
       <xs:attributeGroup ref="sw:Style"/>
     </xs:complexType>
   </xs:element>
+  <xs:simpleType name="Range">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z]{1,3}[1-9][0-9]{0,6}(:[A-Za-z]{1,3}[1-9][0-9]{0,6})?"/>
+    </xs:restriction>
+  </xs:simpleType>
   <xs:complexType name="Sheet">
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="text" form="qualified" type="sw:Text">
@@ -75,11 +80,7 @@
       <xs:element name="ignore-error" form="qualified">
         <xs:annotation><xs:documentation>忽略指定单元格或矩形区域的检查提示，例如 A2:A1048576。不会修改数据。</xs:documentation></xs:annotation>
         <xs:complexType>
-          <xs:attribute name="range" use="required">
-            <xs:simpleType><xs:restriction base="xs:string">
-              <xs:pattern value="[A-Za-z]{1,3}[1-9][0-9]{0,6}(:[A-Za-z]{1,3}[1-9][0-9]{0,6})?"/>
-            </xs:restriction></xs:simpleType>
-          </xs:attribute>
+          <xs:attribute name="range" type="sw:Range" use="required"/>
           <xs:attribute name="type" use="required">
             <xs:simpleType><xs:restriction base="xs:string">
               <xs:enumeration value="numberStoredAsText"/>
@@ -99,6 +100,9 @@
     </xs:choice>
     <xs:attributeGroup ref="sw:Style"/>
     <xs:attribute name="name" type="sw:SheetName" use="required"/>
+    <xs:attribute name="used-range" type="sw:Range">
+      <xs:annotation><xs:documentation>可选的实际数据范围，例如 A1:C101。行数未知时省略。填写时必须与生成结果一致。</xs:documentation></xs:annotation>
+    </xs:attribute>
     <xs:attribute name="widths" type="sw:Widths">
       <xs:annotation><xs:documentation>目标显示字符数，例如 22,18,18。按参考字体向上取可显示值，最大 254.29。</xs:documentation></xs:annotation>
     </xs:attribute>
