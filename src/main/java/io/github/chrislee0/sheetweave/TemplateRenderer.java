@@ -46,6 +46,7 @@ final class TemplateRenderer {
                     else sheet.width(width);
                 }
             }
+            headerWidths(element,model);
             sheet.freeze(integer(element, "freeze-cols", 0, 16383), integer(element, "freeze-rows", 0, 1048575));
             StyleNode sheetStyle = node(element, rootStyle);
             for (Element block : children(element)) {
@@ -67,6 +68,59 @@ final class TemplateRenderer {
         }
         require(workbook.getNumberOfSheets() > 0, "At least one sheet is required");
     }
+    // Resolve static headers before sheetData, without iterating any bound data.
+    private void headerWidths(Element root,Map<String,Object> model) {
+        for (Element table:children(root)) {
+            if (!table.getTagName().equals("table")) continue;
+            NodeList rows=table.getElementsByTagName("tr");
+            int last=-1;
+            for (int i=0;i<rows.getLength();i++)
+                for (Element cell:children((Element)rows.item(i)))
+                    if (hasWidth(cell)) last=i;
+            if (last<0 || !visible(table,model)) continue;
+            Arrays.fill(until,0);
+            int r=0;
+            for (int i=0;i<=last;i++) {
+                Element row=(Element)rows.item(i);
+                Element section=(Element)row.getParentNode();
+                if (section!=table && !visible(section,model)) continue;
+                require(!row.hasAttribute("sw:each"),"Declare header widths before loop rows");
+                if (!visible(row,model)) continue;
+                int c=0;
+                for (Element cell:children(row)) {
+                    while (c<until.length && until[c]>r) c++;
+                    int end=c+integer(cell,"colspan",1,16384);
+                    require(end<=until.length,"Header exceeds Excel limits");
+                    int bottom=r+integer(cell,"rowspan",1,1048576);
+                    Header width=readWidth(cell);
+                    for (;c<end;c++) {
+                        require(until[c]<=r,"Overlapping rowspan/colspan");
+                        until[c]=bottom;
+                        if (width!=null) sheet.headerWidth(c+1,width.raw);
+                    }
+                }
+                r++;
+            }
+        }
+    }
+
+    private boolean hasWidth(Element cell) {
+        return cell.hasAttribute("width") || cell.hasAttribute("width-pixels") || cell.hasAttribute("width-raw");
+    }
+
+    private Header readWidth(Element cell) {
+        Header result=null;
+        for (String key:Arrays.asList("width","width-pixels","width-raw")) {
+            if (!cell.hasAttribute(key)) continue;
+            require(result==null,"Specify only one width per header");
+            double value=Double.parseDouble(cell.getAttribute(key));
+            if (key.equals("width")) result=Header.of(null,value);
+            else if (key.equals("width-pixels")) result=Header.pixels(null,(int)value);
+            else result=Header.raw(null,value);
+        }
+        return result;
+    }
+
     private void table(Element table, Map<String, Object> model, StyleNode parent) {
         Arrays.fill(until, 0); tableEnd = rowIndex;
         rows(table, model, node(table, parent));

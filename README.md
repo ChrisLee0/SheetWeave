@@ -416,6 +416,38 @@ sheet.ignoreErrors("C2", IgnoredError.FORMULA, IgnoredError.EVAL_ERROR);
 - `hideGridLines()` is equivalent to `showGridLines(false)`. Set widths, gridlines and panes before the first row, including title rows.
 - `property(name, value)` stores string metadata. Both builders accept it. A template property overrides an identically named Java property. Avoid names differing only in case and never store secrets here.
 
+### Keep widths beside header labels
+
+Move each Header or th together with its width when reordering columns. Omit a width to keep the existing or default column size.
+
+```java
+Header[] columns = {
+    Header.of("ID", 12),
+    Header.of("Customer", 28),
+    Header.pixels("Status", 100),
+    Header.raw("Date", 16),
+    Header.of("Notes")
+};
+book.sheet("Orders").freezeTopRow(2)
+    .title("Orders", columns.length)
+    .header(columns)
+    .row("001", "Alice", "Open", LocalDate.now(), "Review");
+```
+
+```xml
+<table>
+  <tr>
+    <th width="12">ID</th>
+    <th width="28">Customer</th>
+    <th width-pixels="100">Status</th>
+    <th width-raw="16">Date</th>
+    <th>Notes</th>
+  </tr>
+</table>
+```
+
+Call `sheet.header(Header.of("ID", 12), Header.of("Name", 28))` directly or pass an array. Headers default to bold. Use `sheet.header(styleMap, columns)` for a custom row style. Write the header first or after one title row. In XML declare widths on static th elements before loop rows. Row spans reserve columns. A colspan width applies to each covered column, so set widths on leaf headers for different sizes. Conflicting widths on one physical column raise an error. Data still follows argument order.
+
 ### Column widths
 
 | Java | XML sheet attribute | Unit |

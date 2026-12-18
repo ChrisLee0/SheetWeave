@@ -130,7 +130,8 @@ public final class XlsxWriter implements Closeable {
     }
 
     public final class Sheet {
-        private final StringBuilder columns = new StringBuilder(), merges = new StringBuilder();
+        private final NavigableMap<Integer,Double> columns = new TreeMap<>();
+        private final StringBuilder merges = new StringBuilder();
         private final StringBuilder cells = new StringBuilder();
         private int widths, x, y, index=-1, height, mergeCount;
         private boolean started;
@@ -139,7 +140,7 @@ public final class XlsxWriter implements Closeable {
 
         public Sheet showGridLines(boolean show) {
             active();
-            check(!started,"Set gridlines before writing rows");
+            check(index<0,"Set gridlines before writing rows");
             gridlines=show;
             return this;
         }
@@ -173,7 +174,7 @@ public final class XlsxWriter implements Closeable {
 
         public Sheet freeze(int cols, int rows) {
             active();
-            check(!started && cols>=0 && cols<16384 && rows>=0 && rows<1048576,"Invalid or late freeze");
+            check(index<0 && cols>=0 && cols<16384 && rows>=0 && rows<1048576,"Invalid or late freeze");
             x=cols; y=rows;
             return this;
         }
@@ -197,11 +198,31 @@ public final class XlsxWriter implements Closeable {
             active();
             check(!started && values.length<=16384-widths,"Too many columns or late width");
             for (double w:values) check(w>0 && w<=255,"Raw width must be > 0 and <= 255");
-            for (double w : values) {
-                widths++;
-                columns.append("<col min='"+widths+"' max='"+widths+"' width='"+w+"' customWidth='1'/>");
-            }
+            for (double w : values) columns.put(++widths,w);
             return this;
+        }
+
+        void headerWidth(int column,double raw) {
+            check(!started && column>=1 && column<=16384,"Invalid or late header width");
+            Double old=columns.putIfAbsent(column,raw);
+            check(old==null || old==raw,"Conflicting widths for column "+column);
+        }
+
+        public Sheet header(Header... headers) {
+            return header(Collections.singletonMap("font-weight","bold"),headers);
+        }
+
+        /** Write a header as the first row or after a single title row. */
+        public Sheet header(Map<String,String> style, Header... headers) {
+            active();
+            check(!started && headers.length>0 && headers.length<=16384,"Invalid or late header");
+            Object[] labels=new Object[headers.length];
+            for (int i=0;i<headers.length;i++) {
+                Header h=headers[i];
+                if (h.raw!=0) headerWidth(i+1,h.raw);
+                labels[i]=h.label;
+            }
+            return styledRow(style,labels);
         }
 
         private void start() {
@@ -216,7 +237,12 @@ public final class XlsxWriter implements Closeable {
                 }
                 emit("</sheetView></sheetViews>");
             }
-            if (widths>0) emit("<cols>"+columns+"</cols>");
+            if (!columns.isEmpty()) {
+                emit("<cols>");
+                columns.forEach((i,w)->emit("<col min='"+i+"' max='"+i+"' width='"+w+"' customWidth='1'/>"));
+                emit("</cols>");
+                columns.clear();
+            }
             emit("<sheetData>");
         }
 
@@ -258,6 +284,7 @@ public final class XlsxWriter implements Closeable {
 
         private void flushRow() {
             if (index<0) return;
+            start();
             framesBefore(16384);
             nextFrame=0;
             emit("<row r='"+(index+1)+"'"+(height==0?"":" ht='"+height+"' customHeight='1'")+">"+cells+"</row>");
@@ -268,7 +295,6 @@ public final class XlsxWriter implements Closeable {
         private void advance(int r) {
             active();
             check(r>=0 && r>=index && r<1048576,"Excel row limit exceeded or out of order");
-            start();
             if (index!=r) {
                 flushRow();
                 while (!frames.isEmpty() && index+1<r) { index++; flushRow(); }

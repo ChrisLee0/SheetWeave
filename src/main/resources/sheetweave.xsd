@@ -128,7 +128,7 @@
   </xs:complexType>
   <xs:complexType name="Row">
     <xs:choice minOccurs="0" maxOccurs="unbounded">
-      <xs:element name="th" type="sw:Cell"/>
+      <xs:element name="th" type="sw:Header"/>
       <xs:element name="td" type="sw:Cell"/>
     </xs:choice>
     <xs:attributeGroup ref="sw:Visible"/>
@@ -139,6 +139,15 @@
     <xs:attribute name="index" form="qualified" type="sw:Alias">
       <xs:annotation><xs:documentation>循环状态别名，例如 loop，可访问 loop.number、loop.index、loop.first 和 loop.even。</xs:documentation></xs:annotation>
     </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="Header" mixed="true">
+    <xs:complexContent>
+      <xs:extension base="sw:Cell">
+        <xs:attribute name="width" type="xs:decimal"/>
+        <xs:attribute name="width-pixels" type="xs:positiveInteger"/>
+        <xs:attribute name="width-raw" type="xs:decimal"/>
+      </xs:extension>
+    </xs:complexContent>
   </xs:complexType>
   <xs:complexType name="Cell" mixed="true">
     <xs:group ref="sw:Inline" minOccurs="0" maxOccurs="unbounded"/>
