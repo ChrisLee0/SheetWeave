@@ -316,15 +316,37 @@ report.validateTemplate();  // 不访问模型或输出文件
 | `font-size` | `1pt` 到 `409pt` 的整数 | 是 |
 | `font-weight` | `normal`、`bold` | 是 |
 | `font-style` | `normal`、`italic` | 是 |
-| `color` | `#RRGGBB` | 是 |
-| `background-color` | `#RRGGBB` | 否 |
+| `color` | RGB 或英文颜色名 | 是 |
+| `background-color` | RGB 或英文颜色名 | 否 |
 | `text-align` | `left`、`center`、`right` | 是 |
 | `vertical-align` | `top`、`middle`、`bottom` | 否 |
 | `-excel-number-format` | Excel 原生显示格式 | 否 |
 | `-excel-date-format` | 同一格式属性的别名 | 否 |
 | `-excel-wrap-text` | `true`、`false` | 否 |
+| `border-color` | RGB 或英文颜色名，默认黑色 | 否 |
+| `border-style` | `thin`、`medium`、`thick`、`dashed`、`dotted`、`double`、`none` | 否 |
 
-背景色请设置在 `thead th` 等实际单元格上。自动换行不会自动计算行高。没有实现 Sass 变量、函数、导入、伪类、`>` 组合器、`!important`、内联 `style`、边框、Flex 或 Grid。`attribute()` 接收上表列出的属性，不会将任意名称注入 OOXML。
+### 普通与合并单元格边框
+
+同一个类可用于普通格和带 rowspan、colspan 的合并格。只写颜色时默认细线，两个属性都省略则无边框。合并区域只画外框。
+
+```scss
+.box { border-color: DodgerBlue; border-style: medium; }
+```
+
+```xml
+<tr><td class="box" colspan="3" rowspan="2">合并</td><td class="box">普通</td></tr>
+```
+
+```java
+String blue = "rgb(30, 144, 255)";
+sheet.title(Cell.of("合并标题").attribute("border-color", blue), 3)
+     .row(Cell.of("普通格").attribute("border-color", blue));
+```
+
+字体、富文本、背景和边框支持 `#1E90FF`、`rgb(30, 144, 255)` 和 `DodgerBlue` 等 148 个不区分大小写的 CSS 不透明颜色名。RGB 各通道使用 0–255 整数。颜色按 RGB 写入，无需索引色。边框设置在具体单元格上，使用独立的颜色和线型属性。
+
+背景色请设置在 `thead th` 等实际单元格上。自动换行不会自动计算行高。没有实现 Sass 变量、函数、导入、伪类、`>` 组合器、`!important`、内联 `style`、Flex 或 Grid。`attribute()` 接收上表列出的属性，不会将任意名称注入 OOXML。
 
 <a id="rich"></a>
 
@@ -572,7 +594,7 @@ static XlsxWriter.Sheet newPage(XlsxWriter book, int page) {
 | 单元格文本 | 最多 32,767 个 UTF-16 代码单元，富文本所有片段合计 |
 | 样式缓存 | 每个工作簿最多 10,000 种样式、512 种字体、200 种自定义格式，包含引擎生成的样式 |
 | 合并 | 每张表最多 100,000 个合并区域。模板单个表格合并区域最多覆盖 1,000,000 格 |
-| 合并样式 | 只显式写入左上角值和样式。尚未支持完整外围边框、嵌套表格或并排布局 |
+| 合并样式 | 值写入左上角，边框按外围分配。尚未支持嵌套表格或并排布局 |
 | 流式内存 | 保留当前行、模板 DOM、绑定模型、样式缓存、表名、合并引用和忽略范围。合并或规则过多仍会增加内存 |
 | 并发 | 为每个任务创建独立的 builder、writer 和游标。工作表写出后不能回改 |
 

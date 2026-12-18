@@ -76,7 +76,7 @@ public final class RichText {
             String italic=f.getOrDefault("font-style","normal");
             check(weight.matches("bold|normal") && italic.matches("italic|normal"),"Invalid run font style");
             check(size.matches("[1-9][0-9]{0,2}pt") && Integer.parseInt(size.replace("pt",""))<=409,"Invalid run font size");
-            check(color==null || color.matches("#[0-9a-fA-F]{6}"),"Color must be #RRGGBB");
+            if (color!=null) color=Colors.hex(color);
             xml.append("<r><rPr><rFont val='").append(escape(f.getOrDefault("font-family","Calibri"))).append("'/>");
             xml.append("<b val='").append(weight.equals("bold")?1:0).append("'/><i val='")
                 .append(italic.equals("italic")?1:0).append("'/>");

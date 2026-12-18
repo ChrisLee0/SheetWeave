@@ -136,7 +136,7 @@ public class SheetWeaveTest {
     }
     @Test public void rejectsInvalidStyleValues() {
         try { SheetWeave.create().template(wrap("<sw:text>Hello</sw:text>"))
-            .stylesheet("text { color: blue; }").build(); fail(); }
+            .stylesheet("text { color: notacolor; }").build(); fail(); }
         catch (SheetWeaveException ex) { assertTrue(ex.getMessage().contains("#RRGGBB")); }
     }
     @Test public void rejectsMethodsAndClassAccess() {
@@ -321,5 +321,32 @@ public class SheetWeaveTest {
         String xml=part(output.toByteArray(),"worksheets/sheet1.xml");
         assertTrue(styles.contains("000000") && styles.contains("dd-mmm-yyyy") && styles.contains("hh:mm:ss"));
         assertTrue(xml.contains("<v>59</v>") && xml.contains(">001</t>"));
+    }
+    @Test public void mergedRgbPerimeterInAllModes() throws Exception {
+        for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            SheetWeave.create().mode(mode).template(wrap("<table><tr><td class='box' rowspan='3' colspan='3'>X</td><td>A</td></tr>"
+                +"<tr><td>B</td></tr></table><sw:text>End</sw:text>"))
+                .stylesheet(".box { border-color: rgb(30, 144, 255); border-style: medium; color: WHITE; background-color: Navy; }")
+                .writeTo(out);
+            String data=part(out.toByteArray(),"worksheets/sheet1.xml");
+            String styles=part(out.toByteArray(),"styles.xml");
+            assertTrue(styles.contains("FFFFFFFF") && styles.contains("FF000080"));
+            assertEquals(12,styles.split("FF1E90FF").length-1);
+            for (String cell:Arrays.asList("A1","B1","C1","A2","C2","D2","A3","B3","C3","A4"))
+                assertTrue(cell,data.contains("r='"+cell+"'"));
+            assertFalse(data.contains("r='B2'"));
+            assertTrue(data.indexOf("r='C2'")<data.indexOf("r='D2'"));
+        }
+    }
+    @Test public void namedBordersAndRichText() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (XlsxWriter book=new XlsxWriter(out)) {
+            book.sheet("Data").title(Cell.of("Title").attribute("border-color","DodgerBlue"),3)
+                .row(Cell.of("test").attribute("border-color","#1E90FF"),
+                    RichText.create().append("OK",f->f.color("green")));
+        }
+        assertTrue(part(out.toByteArray(),"styles.xml").contains("FF1E90FF"));
+        assertTrue(part(out.toByteArray(),"worksheets/sheet1.xml").contains("FF008000"));
     }
 }

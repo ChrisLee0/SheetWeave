@@ -198,8 +198,46 @@ public final class XlsxWriter implements Closeable {
             emit("<sheetData>");
         }
 
+        // Only retain spans that still need perimeter cells in later rows.
+        private final NavigableMap<Integer,Frame> frames=new TreeMap<>();
+        private int nextFrame;
+        private final class Frame {
+            final int first,last,left,right;
+            final Map<String,String> base;
+            Frame(int r,int c,int rows,int cols,Map<String,String> style) {
+                first=r; last=r+rows-1; left=c; right=c+cols-1;
+                base=new HashMap<>(style);
+            }
+            Map<String,String> at(int col) {
+                Map<String,String> result=new HashMap<>(base);
+                result.put("@edges",(col==left?"L":"")+(col==right?"R":"")
+                    +(index==first?"T":"")+(index==last?"B":""));
+                return result;
+            }
+            void blanks(int start) {
+                for (int col=start;col<=right;col++) {
+                    if (index!=first && index!=last && col!=left && col!=right) col=right;
+                    cells.append("<c r='").append(ref(index,col)).append("' s='")
+                        .append(styles.id(at(col))).append("'/>");
+                }
+            }
+        }
+
+        private void framesBefore(int column) {
+            while (!frames.isEmpty()) {
+                Map.Entry<Integer,Frame> entry=frames.ceilingEntry(nextFrame);
+                if (entry==null || entry.getKey()>=column) break;
+                Frame frame=entry.getValue();
+                frame.blanks(frame.left);
+                nextFrame=frame.right+1;
+                if (index==frame.last) frames.remove(frame.left);
+            }
+        }
+
         private void flushRow() {
             if (index<0) return;
+            framesBefore(16384);
+            nextFrame=0;
             emit("<row r='"+(index+1)+"'"+(height==0?"":" ht='"+height+"' customHeight='1'")+">"+cells+"</row>");
             cells.setLength(0);
             height=0;
@@ -209,7 +247,11 @@ public final class XlsxWriter implements Closeable {
             active();
             check(r>=0 && r>=index && r<1048576,"Excel row limit exceeded or out of order");
             start();
-            if (index!=r) { flushRow(); index=r; }
+            if (index!=r) {
+                flushRow();
+                while (!frames.isEmpty() && index+1<r) { index++; flushRow(); }
+                index=r;
+            }
         }
 
         void height(int r,int points) { advance(r); height=points; }
@@ -220,6 +262,12 @@ public final class XlsxWriter implements Closeable {
             check(values.length<=16384,"Excel column limit exceeded");
             advance(index+1);
             for (int i=0;i<values.length;i++) cell(index,i,values[i],style,1,1);
+            return this;
+        }
+
+        public Sheet title(Cell text,int span) {
+            check(span>0 && span<=16384,"Invalid span");
+            cell(index+1,0,text,Collections.singletonMap("font-weight","bold"),1,span);
             return this;
         }
 
@@ -237,6 +285,7 @@ public final class XlsxWriter implements Closeable {
                 style.putAll(cell.attributes);
                 v=cell.value;
             }
+            framesBefore(c);
             String address=ref(r,c);
             if (rows>1 || cols>1) {
                 check(++mergeCount<=100000,"Too many merged ranges");
@@ -284,12 +333,23 @@ public final class XlsxWriter implements Closeable {
                 check(text.length()<=32767,"Excel text limit exceeded");
                 body=" t='inlineStr'><is><t xml:space='preserve'>"+escape(text)+"</t></is></c>";
             }
+            Frame frame=null;
+            if ((rows>1 || cols>1) && (style.containsKey("border-color") || style.containsKey("border-style"))) {
+                frame=new Frame(r,c,rows,cols,style);
+                style=frame.at(c);
+            }
             cells.append("<c r='").append(address).append("' s='").append(styles.id(style)).append("'").append(body);
+            if (frame!=null) {
+                frame.blanks(c+1);
+                if (rows>1) frames.put(c,frame);
+                nextFrame=frame.right+1;
+            }
         }
 
         private void finish() {
             start();
             flushRow();
+            while (!frames.isEmpty()) { index++; flushRow(); }
             emit("</sheetData>");
             if (mergeCount>0) emit("<mergeCells count='"+mergeCount+"'>"+merges+"</mergeCells>");
             if (!ignored.isEmpty()) {

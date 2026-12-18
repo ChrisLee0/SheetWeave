@@ -7,22 +7,40 @@ import static io.github.chrislee0.sheetweave.XlsxWriter.*;
 final class Styles {
     private final Map<Map<String,String>,Integer> ids = new HashMap<>();
     private final Map<String,Integer> fonts = new LinkedHashMap<>(), fills = new LinkedHashMap<>(), formats = new LinkedHashMap<>();
+    private final Map<String,Integer> borders = new LinkedHashMap<>();
     private final StringBuilder records = new StringBuilder();
 
     Styles() {
         fills.put("<fill><patternFill patternType='none'/></fill>",0);
         fills.put("<fill><patternFill patternType='gray125'/></fill>",1);
+        borders.put("<border/>",0);
         id(Collections.emptyMap());
     }
 
     private String rgb(String s) {
-        check(s.matches("#[0-9a-fA-F]{6}"),"Color must be #RRGGBB");
+        s=Colors.hex(s);
         return " rgb='FF"+s.substring(1)+"'/>";
     }
 
     private String option(String s,String options) {
         check(s.matches(options),"Invalid style value "+s);
         return s;
+    }
+
+    private int border(Map<String,String> style) {
+        if (!style.containsKey("border-color") && !style.containsKey("border-style")) return 0;
+        String line=option(style.getOrDefault("border-style","thin"),
+            "none|thin|medium|thick|dashed|dotted|double");
+        String color=rgb(style.getOrDefault("border-color","black"));
+        if ("none".equals(line)) return 0;
+        String edges=style.getOrDefault("@edges","LRTB");
+        StringBuilder xml=new StringBuilder("<border>");
+        for (String side:new String[]{"left","right","top","bottom"}) {
+            if (edges.indexOf(Character.toUpperCase(side.charAt(0)))>=0)
+                xml.append("<"+side+" style='"+line+"'><color"+color+"</"+side+">");
+            else xml.append("<"+side+"/>");
+        }
+        return borders.computeIfAbsent(xml.append("</border>").toString(),k->borders.size());
     }
 
     int id(Map<String,String> style) {
@@ -41,6 +59,7 @@ final class Styles {
                     break;
                 case "font-weight": if (option(v,"bold|normal").equals("bold")) font+="<b/>"; break;
                 case "font-style": if (option(v,"italic|normal").equals("italic")) font+="<i/>"; break;
+                case "@edges": case "border-style": case "border-color": break;
                 case "color": font+="<color"+rgb(v); break;
                 case "background-color":
                     String xml="<fill><patternFill patternType='solid'><fgColor"+rgb(v)+"<bgColor indexed='64'/></patternFill></fill>";
@@ -59,7 +78,7 @@ final class Styles {
             +"<sz val='"+style.getOrDefault("font-size","11pt").replace("pt","")+"'/></font>";
         int fid=fonts.computeIfAbsent(def,k->fonts.size());
         check(fonts.size()<=512 && formats.size()<=200,"Too many fonts or number formats");
-        records.append("<xf xfId='0' fontId='"+fid+"' fillId='"+fill+"' borderId='0' numFmtId='"+fmt
+        records.append("<xf xfId='0' fontId='"+fid+"' fillId='"+fill+"' borderId='"+border(style)+"' applyBorder='1' numFmtId='"+fmt
             +"' applyFont='1' applyFill='1' applyNumberFormat='1' applyAlignment='1'><alignment"+align+"/></xf>");
         int id=ids.size();
         ids.put(new HashMap<>(style),id);
@@ -71,7 +90,7 @@ final class Styles {
         formats.forEach((code,id)->xml.append("<numFmt numFmtId='"+id+"' formatCode='"+escape(code)+"'/>"));
         return xml+"</numFmts><fonts count='"+fonts.size()+"'>"+String.join("",fonts.keySet())
             +"</fonts><fills count='"+fills.size()+"'>"+String.join("",fills.keySet())
-            +"</fills><borders count='1'><border/></borders>"
+            +"</fills><borders count='"+borders.size()+"'>"+String.join("",borders.keySet())+"</borders>"
             +"<cellStyleXfs count='1'><xf numFmtId='0' fontId='0' fillId='0' borderId='0'/></cellStyleXfs>"
             +"<cellXfs count='"+ids.size()+"'>"+records+"</cellXfs>"
             +"<cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles>";
