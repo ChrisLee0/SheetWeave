@@ -284,7 +284,7 @@ report.validateTemplate();  // 不访问模型或输出文件
 </tr>
 ```
 
-- `bind("items", items)` 支持 `Iterable` 和数组。数组会被复制进列表。大数据优先使用惰性 `Iterable`。循环源不能为 `null`，空集合会生成零行明细。
+- `bind("items", items)` 支持 `Iterable` 和数组。对象数组和基本类型数组按需遍历，无须复制整个数组。大数据优先使用惰性 `Iterable`。循环源不能为 `null`，空集合会生成零行明细。
 - `pos.index` 从 0 开始，`pos.number` 从 1 开始，`pos.first` 表示第一项，`pos.even` 表示从 1 开始的偶数项。索引在过滤之前计算。若要求可见行连续编号，先在 Java 或 SQL 中过滤。
 - `sw:if` 为假时整块不占行。不能直接在 `td` 上使用它，否则列会错位。要保留列但切换内容，用 `sw:choose`。
 - `sw:value` 将值按原类型写入，此时标签体必须为空。`sw:out` 用于拼接字符串，如 `<td>客户：<sw:out value="item.name"/></td>`。模板会去除整个单元格文本的首尾空白，段落之间的空白可能保留。

@@ -10,13 +10,12 @@ public final class Header {
     }
     public static Header of(Object label) { return new Header(label, 0); }
     public static Header of(Object label, double characters) {
-        return pixels(label, ColumnWidths.pixelsForCharacters(characters));
+        return new Header(label, ColumnWidths.rawForCharacters(characters));
     }
     public static Header pixels(Object label, int pixels) {
         return new Header(label, ColumnWidths.rawForPixels(pixels));
     }
     public static Header raw(Object label, double width) {
-        XlsxWriter.check(width > 0 && width <= 255, "Invalid raw header width");
-        return new Header(label, width);
+        return new Header(label, ColumnWidths.raw(width));
     }
 }

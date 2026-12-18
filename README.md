@@ -282,7 +282,7 @@ Use `id` and space-separated `class` names on layout elements. Heights are integ
 </tr>
 ```
 
-- Bind an `Iterable` or array with `bind("items", items)`. Arrays are copied to a list. Prefer lazy iterables for large datasets. An empty collection writes no detail rows. A null loop source is invalid.
+- Bind an `Iterable` or array with `bind("items", items)`. Object and primitive arrays are traversed directly without copying the full array. Prefer lazy iterables for large datasets. An empty collection writes no detail rows. A null loop source is invalid.
 - `pos.index` starts at zero, `pos.number` starts at one, `pos.first` identifies the first item and `pos.even` uses the one-based number. Filtering happens after numbering. Filter upstream for consecutive visible numbers.
 - A false `sw:if` consumes no row. Conditional cells would shift columns, so use `sw:choose` inside a fixed cell instead.
 - `sw:value` preserves the data type and requires an empty element. `sw:out` interpolates text, as in `<td>Customer: <sw:out value="item.name"/></td>`. Outer whitespace is trimmed. Whitespace between runs can remain.

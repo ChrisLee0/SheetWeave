@@ -1,10 +1,17 @@
 package io.github.chrislee0.sheetweave;
 
 import java.util.*;
-import static io.github.chrislee0.sheetweave.XlsxWriter.*;
+import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
+import static io.github.chrislee0.sheetweave.CellXml.escape;
 
 /** Style IDs are assigned on first use. styles.xml is written after all sheets. */
 final class Styles {
+    static final String FORMAT = "-excel-number-format";
+
+    static String canonicalKey(String key) {
+        return "-excel-date-format".equals(key) ? FORMAT : key;
+    }
+
     private final Map<Map<String,String>,Integer> ids = new HashMap<>();
     private final Map<String,Integer> fonts = new LinkedHashMap<>(), fills = new LinkedHashMap<>(), formats = new LinkedHashMap<>();
     private final Map<String,Integer> borders = new LinkedHashMap<>();
@@ -15,6 +22,21 @@ final class Styles {
         fills.put("<fill><patternFill patternType='gray125'/></fill>",1);
         borders.put("<border/>",0);
         id(Collections.emptyMap());
+    }
+
+    private static final java.util.regex.Pattern SIZE = java.util.regex.Pattern.compile("[0-9]{1,3}pt");
+
+    static String fontSize(String size) {
+        check(SIZE.matcher(size).matches(), "Invalid font size");
+        String digits = size.substring(0, size.length() - 2);
+        int points = Integer.parseInt(digits);
+        check(points >= 1 && points <= 409, "Invalid font size");
+        return digits;
+    }
+
+    static boolean enabled(String value, String option) {
+        check(option.equals(value) || "normal".equals(value), "Invalid font style");
+        return option.equals(value);
     }
 
     private String rgb(String s) {
@@ -52,13 +74,9 @@ final class Styles {
         for (Map.Entry<String,String> e:new TreeMap<>(style).entrySet()) {
             String v=e.getValue();
             switch(e.getKey()) {
-                case "font-family": break;
-                case "font-size":
-                    check(v.matches("[0-9]{1,3}pt") && Integer.parseInt(v.replace("pt",""))>=1
-                        && Integer.parseInt(v.replace("pt",""))<=409,"Invalid font size");
-                    break;
-                case "font-weight": if (option(v,"bold|normal").equals("bold")) font+="<b/>"; break;
-                case "font-style": if (option(v,"italic|normal").equals("italic")) font+="<i/>"; break;
+                case "font-family": case "font-size": break;
+                case "font-weight": if (enabled(v,"bold")) font+="<b/>"; break;
+                case "font-style": if (enabled(v,"italic")) font+="<i/>"; break;
                 case "@edges": case "border-style": case "border-color": break;
                 case "color": font+="<color"+rgb(v); break;
                 case "background-color":
@@ -67,7 +85,7 @@ final class Styles {
                 case "text-align": align+=" horizontal='"+option(v,"left|center|right")+"'"; break;
                 case "vertical-align": align+=" vertical='"+option(v,"top|middle|bottom").replace("middle","center")+"'"; break;
                 case "-excel-wrap-text": align+=" wrapText='"+option(v,"true|false")+"'"; break;
-                case "-excel-number-format":
+                case FORMAT:
                     check(!v.trim().isEmpty(), "Empty Excel format code");
                     fmt=formats.computeIfAbsent(v,k->164+formats.size());
                     break;
@@ -75,7 +93,7 @@ final class Styles {
             }
         }
         String def="<font><name val='"+escape(style.getOrDefault("font-family","Calibri"))+"'/>"+font
-            +"<sz val='"+style.getOrDefault("font-size","11pt").replace("pt","")+"'/></font>";
+            +"<sz val='"+fontSize(style.getOrDefault("font-size","11pt"))+"'/></font>";
         int fid=fonts.computeIfAbsent(def,k->fonts.size());
         check(fonts.size()<=512 && formats.size()<=200,"Too many fonts or number formats");
         records.append("<xf xfId='0' fontId='"+fid+"' fillId='"+fill+"' borderId='"+border(style)+"' applyBorder='1' numFmtId='"+fmt

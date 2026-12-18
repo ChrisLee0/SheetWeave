@@ -1,13 +1,16 @@
 package io.github.chrislee0.sheetweave;
 
 import java.io.*;
-import java.math.BigDecimal;
-import java.time.*;
 import java.util.*;
-import java.util.zip.*;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
+import static io.github.chrislee0.sheetweave.CellXml.escape;
+import static io.github.chrislee0.sheetweave.TableLayout.*;
 
 /** Forward-only XLSX output. Close to finish the package. The destination stays open. */
 public final class XlsxWriter implements Closeable {
+    private static final Map<String, String> BOLD = Collections.singletonMap("font-weight", "bold");
     private static final String MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static final String REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static final String RELS = "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>";
@@ -15,6 +18,7 @@ public final class XlsxWriter implements Closeable {
     private final Writer out;
     private final List<String> names = new ArrayList<>();
     private final Styles styles = new Styles();
+    private boolean closed;
     private Sheet current;
     private final Map<String,String> properties=new LinkedHashMap<>();
 
@@ -36,7 +40,6 @@ public final class XlsxWriter implements Closeable {
         }
         emit("</Properties>");
     }
-    private boolean closed;
 
     public XlsxWriter(OutputStream output) {
         zip = new ZipOutputStream(new FilterOutputStream(Objects.requireNonNull(output)) {
@@ -58,20 +61,6 @@ public final class XlsxWriter implements Closeable {
         } catch (IOException e) { throw new UncheckedIOException(e); }
     }
 
-    static void check(boolean ok, String message) {
-        if (!ok) throw new SheetWeaveException(message);
-    }
-
-    static String escape(String s) {
-        check(s.codePoints().allMatch(c -> (c >= 32 || c == 9 || c == 10 || c == 13)
-            && (c < 0xd800 || c > 0xdfff) && c != 65534 && c != 65535), "Invalid XML character");
-        if (s.contains("_x")) s = s.replaceAll("_(?=x[0-9a-fA-F]{4}_)", "_x005F_");
-        return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
-            .replace("'","&apos;").replace("\"","&quot;").replace("\r","&#13;");
-    }
-
-    int getNumberOfSheets() { return names.size(); }
-
     public Sheet sheet(String name) {
         check(!closed, "Writer closed");
         check(!name.isEmpty() && name.length() <= 31 && !name.startsWith("'") && !name.endsWith("'")
@@ -92,6 +81,7 @@ public final class XlsxWriter implements Closeable {
         return "<Override PartName='/xl/"+path+"' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml."+type+"+xml'/>";
     }
 
+    @Override @SuppressWarnings("try") // Java 8 requires a local resource declaration.
     public void close() throws IOException {
         if (closed) return;
         try (Writer sink = out) {
@@ -156,7 +146,7 @@ public final class XlsxWriter implements Closeable {
                 int i=0, col=0;
                 while (address.charAt(i)>='A') col=col*26+address.charAt(i++)-'A'+1;
                 int row=Integer.parseInt(address.substring(i));
-                check(col>=left && col<=16384 && row>=top && row<=1048576,"Invalid Excel range");
+                check(col>=left && col<=MAX_COLUMNS && row>=top && row<=MAX_ROWS,"Invalid Excel range");
                 left=col; top=row;
             }
             check(checks.length>0,"Specify an error check");
@@ -174,7 +164,7 @@ public final class XlsxWriter implements Closeable {
 
         public Sheet freeze(int cols, int rows) {
             active();
-            check(index<0 && cols>=0 && cols<16384 && rows>=0 && rows<1048576,"Invalid or late freeze");
+            check(index<0 && cols>=0 && cols<MAX_COLUMNS && rows>=0 && rows<MAX_ROWS,"Invalid or late freeze");
             x=cols; y=rows;
             return this;
         }
@@ -182,7 +172,7 @@ public final class XlsxWriter implements Closeable {
         /** Target Excel character count, rounded up to a representable display width. */
         public Sheet width(double... values) {
             double[] raw=new double[values.length];
-            for (int i=0;i<values.length;i++) raw[i]=ColumnWidths.rawForPixels(ColumnWidths.pixelsForCharacters(values[i]));
+            for (int i=0;i<values.length;i++) raw[i]=ColumnWidths.rawForCharacters(values[i]);
             return widthRaw(raw);
         }
 
@@ -196,26 +186,29 @@ public final class XlsxWriter implements Closeable {
         /** Write unmodified SpreadsheetML column widths. */
         public Sheet widthRaw(double... values) {
             active();
-            check(!started && values.length<=16384-widths,"Too many columns or late width");
-            for (double w:values) check(w>0 && w<=255,"Raw width must be > 0 and <= 255");
-            for (double w : values) columns.put(++widths,w);
+            check(!started && values.length<=MAX_COLUMNS-widths,"Too many columns or late width");
+            for (double w:values) ColumnWidths.raw(w);
+            for (double w : values) {
+                headerWidth(widths + 1, w);
+                widths++;
+            }
             return this;
         }
 
         void headerWidth(int column,double raw) {
-            check(!started && column>=1 && column<=16384,"Invalid or late header width");
+            check(!started && column>=1 && column<=MAX_COLUMNS,"Invalid or late header width");
             Double old=columns.putIfAbsent(column,raw);
             check(old==null || old==raw,"Conflicting widths for column "+column);
         }
 
         public Sheet header(Header... headers) {
-            return header(Collections.singletonMap("font-weight","bold"),headers);
+            return header(BOLD,headers);
         }
 
         /** Write a header as the first row or after a single title row. */
         public Sheet header(Map<String,String> style, Header... headers) {
             active();
-            check(!started && headers.length>0 && headers.length<=16384,"Invalid or late header");
+            check(!started && headers.length>0 && headers.length<=MAX_COLUMNS,"Invalid or late header");
             Object[] labels=new Object[headers.length];
             for (int i=0;i<headers.length;i++) {
                 Header h=headers[i];
@@ -285,16 +278,18 @@ public final class XlsxWriter implements Closeable {
         private void flushRow() {
             if (index<0) return;
             start();
-            framesBefore(16384);
+            framesBefore(MAX_COLUMNS);
             nextFrame=0;
-            emit("<row r='"+(index+1)+"'"+(height==0?"":" ht='"+height+"' customHeight='1'")+">"+cells+"</row>");
+            emit("<row r='"+(index+1)+"'"+(height==0?"":" ht='"+height+"' customHeight='1'")+">");
+            emit(cells.toString());
+            emit("</row>");
             cells.setLength(0);
             height=0;
         }
 
         private void advance(int r) {
             active();
-            check(r>=0 && r>=index && r<1048576,"Excel row limit exceeded or out of order");
+            check(r>=0 && r>=index && r<MAX_ROWS,"Excel row limit exceeded or out of order");
             if (index!=r) {
                 flushRow();
                 while (!frames.isEmpty() && index+1<r) { index++; flushRow(); }
@@ -307,96 +302,66 @@ public final class XlsxWriter implements Closeable {
         public Sheet row(Object... values) { return styledRow(Collections.emptyMap(),values); }
 
         public Sheet styledRow(Map<String,String> style,Object... values) {
-            check(values.length<=16384,"Excel column limit exceeded");
+            check(values.length<=MAX_COLUMNS,"Excel column limit exceeded");
             advance(index+1);
-            for (int i=0;i<values.length;i++) cell(index,i,values[i],style,1,1);
+            if (style.containsKey("-excel-date-format")) {
+                check(!style.containsKey(Styles.FORMAT), "Specify only one Excel format per style");
+                style = new HashMap<>(style);
+                style.put(Styles.FORMAT, style.remove("-excel-date-format"));
+            }
+            for (int i=0;i<values.length;i++) appendCell(i, values[i], style, 1, 1);
             return this;
         }
 
         public Sheet title(Cell text,int span) {
-            check(span>0 && span<=16384,"Invalid span");
-            cell(index+1,0,text,Collections.singletonMap("font-weight","bold"),1,span);
+            check(span>0 && span<=MAX_COLUMNS,"Invalid span");
+            cell(index+1,0,text,BOLD,1,span);
             return this;
         }
 
         public Sheet title(String text,int span) {
-            check(span>0 && span<=16384,"Invalid span");
-            cell(index+1,0,text,Collections.singletonMap("font-weight","bold"),1,span);
-            return this;
+            return title(Cell.of(text), span);
         }
 
         void cell(int r,int c,Object v,Map<String,String> style,int rows,int cols) {
             advance(r);
+            appendCell(c, v, style, rows, cols);
+        }
+
+        private void appendCell(int c, Object v, Map<String,String> style, int rows, int cols) {
+            int r = index;
             if (v instanceof Cell) {
-                Cell cell=(Cell)v;
-                style=new HashMap<>(style);
-                style.putAll(cell.attributes);
-                v=cell.value;
+                Cell cell = (Cell) v;
+                if (style.isEmpty()) style = cell.attributes;
+                else if (!cell.attributes.isEmpty()) {
+                    style = new HashMap<>(style);
+                    style.putAll(cell.attributes);
+                }
+                v = cell.value;
             }
             framesBefore(c);
-            String address=ref(r,c);
-            if (rows>1 || cols>1) {
-                check(++mergeCount<=100000,"Too many merged ranges");
-                merges.append("<mergeCell ref='"+address+":"+ref(r+rows-1,c+cols-1)+"'/>");
+            String address = ref(r, c);
+            if (rows == 1 && cols == 1) {
+                CellXml.append(cells, address, v, style, styles);
+                return;
             }
-            if (style.containsKey("-excel-date-format")) {
-                style=new HashMap<>(style);
-                check(!style.containsKey("-excel-number-format"), "Specify only one Excel format per style");
-                style.put("-excel-number-format",style.remove("-excel-date-format"));
-            }
-            if (v instanceof java.sql.Time) v=((java.sql.Time)v).toLocalTime();
-            else if (v instanceof java.sql.Date) v=((java.sql.Date)v).toLocalDate();
-            else if (v instanceof Date) v=LocalDateTime.ofInstant(Instant.ofEpochMilli(((Date)v).getTime()),ZoneId.systemDefault());
-            if (v instanceof LocalTime) {
-                v=BigDecimal.valueOf(((LocalTime)v).toNanoOfDay()/86400000000000d)
-                    .round(new java.math.MathContext(15)).stripTrailingZeros();
-                style=new HashMap<>(style);
-                style.putIfAbsent("-excel-number-format","hh:mm:ss");
-            } else if (v instanceof LocalDate || v instanceof LocalDateTime) {
-                boolean dateOnly=v instanceof LocalDate;
-                LocalDateTime dt=dateOnly?((LocalDate)v).atStartOfDay():(LocalDateTime)v;
-                LocalDate day=dt.toLocalDate();
-                check(day.getYear()>=1900 && day.getYear()<=9999,"Invalid Excel date");
-                long serial=day.toEpochDay()-LocalDate.of(1899,12,31).toEpochDay();
-                if (serial>=60) serial++;
-                v=BigDecimal.valueOf(serial+dt.toLocalTime().toNanoOfDay()/86400000000000d)
-                    .round(new java.math.MathContext(15)).stripTrailingZeros();
-                style=new HashMap<>(style);
-                style.putIfAbsent("-excel-number-format",dateOnly?"yyyy-mm-dd":"yyyy-mm-dd hh:mm:ss");
-            }
-            String body;
-            if (v==null) body="/>";
-            else if (v instanceof RichText) body=" t='inlineStr'><is>"+((RichText)v).xml(style)+"</is></c>";
-            else if (v instanceof Boolean) body=" t='b'><v>"+((Boolean)v?1:0)+"</v></c>";
-            else if (v instanceof Number) {
-                BigDecimal n;
-                try { n=new BigDecimal(v.toString()); }
-                catch (NumberFormatException e) { throw new SheetWeaveException("Number is not finite"); }
-                check(n.stripTrailingZeros().precision()<=15,"Excel numeric precision exceeds 15 significant digits; bind a String instead");
-                check(Double.isFinite(n.doubleValue()) && (n.doubleValue()!=0 || n.signum()==0),"Number outside Excel numeric range");
-                body="><v>"+n+"</v></c>";
-            } else {
-                check(v instanceof CharSequence || v instanceof Character || v instanceof Enum,"Unsupported cell value type");
-                String text=v.toString();
-                check(text.length()<=32767,"Excel text limit exceeded");
-                body=" t='inlineStr'><is><t xml:space='preserve'>"+escape(text)+"</t></is></c>";
-            }
-            Frame frame=null;
-            if ((rows>1 || cols>1) && (style.containsKey("border-color") || style.containsKey("border-style"))) {
-                frame=new Frame(r,c,rows,cols,style);
-                style=frame.at(c);
-            }
-            cells.append("<c r='").append(address).append("' s='").append(styles.id(style)).append("'").append(body);
-            if (frame!=null) {
-                frame.blanks(c+1);
-                if (rows>1) frames.put(c,frame);
-                nextFrame=frame.right+1;
+            check(mergeCount < 100000, "Too many merged ranges");
+            boolean bordered = style.containsKey("border-color") || style.containsKey("border-style");
+            Frame frame = bordered ? new Frame(r, c, rows, cols, style) : null;
+            CellXml.append(cells, address, v, frame == null ? style : frame.at(c), styles);
+            merges.append("<mergeCell ref='").append(address).append(':')
+                    .append(ref(r + rows - 1, c + cols - 1)).append("'/>");
+            mergeCount++;
+            if (frame != null) {
+                frame.blanks(c + 1);
+                if (rows > 1) frames.put(c, frame);
+                nextFrame = frame.right + 1;
             }
         }
 
         private void finish() {
-            start();
-            flushRow();
+            if (index < 0) start();
+            else flushRow();
             while (!frames.isEmpty()) { index++; flushRow(); }
             emit("</sheetData>");
             if (mergeCount>0) emit("<mergeCells count='"+mergeCount+"'>"+merges+"</mergeCells>");

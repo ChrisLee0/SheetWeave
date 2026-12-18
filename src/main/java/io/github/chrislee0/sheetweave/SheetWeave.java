@@ -50,14 +50,19 @@ public final class SheetWeave {
 
     /** Materialize a reusable XLSX snapshot. */
     public byte[] build() {
+        try { return buffer().toByteArray(); }
+        catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    private ByteArrayOutputStream buffer() throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        try { render(buffer); } catch (IOException e) { throw new UncheckedIOException(e); }
-        return buffer.toByteArray();
+        render(buffer);
+        return buffer;
     }
 
     public void writeTo(OutputStream output) throws IOException {
         Objects.requireNonNull(output);
-        if (mode == Mode.MEMORY) output.write(build());
+        if (mode == Mode.MEMORY) buffer().writeTo(output);
         else if (mode == Mode.STREAMING) render(output);
         else {
             try (TempWorkbook file = stage()) {
@@ -86,7 +91,6 @@ public final class SheetWeave {
 
     private Document parseTemplate() {
         if (template == null) throw new SheetWeaveException("A template is required");
-        Document document;
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setNamespaceAware(true);
@@ -104,30 +108,18 @@ public final class SheetWeave {
                 @Override public void error(SAXParseException e) throws SAXException { throw e; }
                 @Override public void fatalError(SAXParseException e) throws SAXException { throw e; }
             });
-            document = builder.parse(new InputSource(new StringReader(template)));
+            return builder.parse(new InputSource(new StringReader(template)));
         } catch (SAXParseException e) {
             throw new SheetWeaveException("Invalid XML template at line " + e.getLineNumber()
                 + ", column " + e.getColumnNumber() + ": " + e.getMessage(), e);
         } catch (Exception ex) { throw new SheetWeaveException("Invalid XML template: " + ex.getMessage(), ex); }
-        // The renderer and selectors use canonical sw: names regardless of XML prefix.
-        NodeList elements = document.getElementsByTagNameNS("*", "*");
-        for (int i=0; i<elements.getLength(); i++) {
-            Node node = elements.item(i);
-            if ("urn:sheetweave".equals(node.getNamespaceURI())) node.setPrefix("sw");
-            NamedNodeMap attrs = node.getAttributes();
-            for (int j=0; j<attrs.getLength(); j++) {
-                Node attr = attrs.item(j);
-                if ("urn:sheetweave".equals(attr.getNamespaceURI())) attr.setPrefix("sw");
-            }
-        }
-        return document;
     }
 
     private void render(OutputStream output) throws IOException {
         Document document = parseTemplate();
         try (XlsxWriter workbook = new XlsxWriter(output)) {
             properties.forEach(workbook::property);
-            new TemplateRenderer(workbook, stylesheet).render(document.getDocumentElement(), new HashMap<>(model));
+            new TemplateRenderer(workbook, stylesheet, model).render(document.getDocumentElement());
         } catch (UncheckedIOException e) { throw e.getCause(); }
     }
     private static String resource(String name) throws IOException {
@@ -139,7 +131,7 @@ public final class SheetWeave {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192]; int count;
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+            return output.toString(StandardCharsets.UTF_8.name());
         }
     }
 }
