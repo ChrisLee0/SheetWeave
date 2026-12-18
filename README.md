@@ -2,12 +2,13 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Generate Excel `.xlsx` reports in Java 8 with no runtime dependencies beyond the JDK. Write rows directly when you control the data loop, or describe a report in XML and style it with nested SCSS-like rules. Both APIs use the same forward-only OOXML writer.
+Generate Excel `.xlsx` and `.xlsb` reports in Java 8 with no runtime dependencies beyond the JDK. Write rows directly when you control the data loop, or describe a report in XML and style it with nested SCSS-like rules. Both APIs support both file formats.
 
 **0.1.0-SNAPSHOT · Experimental.** SheetWeave creates new workbooks. It cannot read or edit existing Excel files. When upgrading from the Apache POI implementation, replace uses of `XSSFWorkbook` with `byte[]` from `build()` or stream with `writeTo(out)`. To preserve column widths from earlier native-writer builds, use `widthRaw` or `widths-raw`.
 
 | Task | Guide |
 |---|---|
+| Write binary Excel files or stream to HTTP | [XLSB](#xlsb) |
 | Export rows or create multiple sheets | [Java quick start](#java-start) |
 | Combine fixed headers, variable-length details and footers | [Complete template](#template) |
 | Look up tags, bindings and conditions | [Template reference](#grammar) |
@@ -45,6 +46,7 @@ java -cp target/examples:target/classes SalesReport
 java -cp target/examples:target/classes RichReport
 java -cp target/examples:target/classes FormatReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
+java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 ```
 
 | Program | Output | Features |
@@ -52,7 +54,47 @@ java -Xmx32m -cp target/examples:target/classes StreamingReport
 | [SalesReport.java](examples/SalesReport.java) | `target/sales.xlsx` | [Template](src/test/resources/sales.sw.xml), [stylesheet](src/test/resources/sales.scss), merged headers |
 | [RichReport.java](examples/RichReport.java) | `target/rich.xlsx` | Text runs, custom properties, error checks |
 | [FormatReport.java](examples/FormatReport.java) | `target/formats.xlsx` | Decimals, dates, millisecond timestamps |
-| [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` | 1,000,001 records split across two sheets |
+| [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` or `target/large.xlsb` | 1,000,001 records split across two sheets |
+
+<a id="xlsb"></a>
+
+## Writing XLSB
+
+XLSX is the default. Select `.format(ExcelFormat.XLSB)` with the same XML template, styles and bindings. Set the filename and response type to match. The `orders` argument can be a one-pass database cursor.
+
+```java
+ExcelFormat format = ExcelFormat.XLSB;
+response.setContentType(format.contentType());
+response.setHeader("Content-Disposition", "attachment; filename=orders." + format.extension());
+SheetWeave.create()
+    .format(format)
+    .mode(SheetWeave.Mode.STREAMING)
+    .templateResource("sales.sw.xml")
+    .stylesheetResource("sales.scss")
+    .bind("orders", orders)
+    .bind("showNote", false)
+    .writeTo(response.getOutputStream());
+```
+
+For direct Java output, supply an `Iterable<String> ids` and an `OutputStream output`. The loop can start without a row count.
+
+```java
+try (XlsbWriter book = new XlsbWriter(output)) {
+    WorkbookWriter.Sheet sheet = book.sheet("Orders").freezeTopRow()
+        .header(Header.of("ID", 16), Header.of("Status", 20));
+    for (String id : ids) sheet.row(id, "Open");
+    sheet.ignoreErrors("A2:A1048576", IgnoredError.NUMBER_STORED_AS_TEXT);
+}
+```
+
+To select a format at runtime, use `try (WorkbookWriter book = format.writer(output))`. Both writers support multiple sheets, merged borders, RGB and CSS colors, rich text, panes, widths, gridlines, ignored errors, document properties and number and date formats. Existing `XlsxWriter.Sheet` variable declarations still compile. Change explicit nested class imports to `WorkbookWriter.Sheet` and recompile when upgrading.
+
+**Choosing a delivery mode**
+
+- `STREAMING` and `new XlsbWriter(output)` consume the source once and send compressed chunks without temporary files. The ZIP is complete when the writer closes. File sizes depend on the data.
+- Some readers, including Calamine, require worksheet dimensions up front. Large direct streams omit the optional `BrtWsDim` when the bounds are unknown. If known, call `sheet.usedRange("A1:B1001")` before any rows or use `<sw:sheet name="Orders" used-range="A1:B1001">`. Include headers, merged spans and footers. A mismatch fails at sheet completion.
+- For unknown bounds and readers requiring dimensions, use `TEMP_FILE`, `stage()`, or for small reports, `MEMORY` or `build()`. The template writer buffers compressed rows to determine exact bounds in one pass over the input. Large staged sheets can use one additional compressed row file in the same directory. Cleanup runs on success and failure.
+- Ordinary strings are inline. XLSB keeps distinct rich text and font combinations in a shared string table. For millions of unique rich strings, prefer XLSX or use cell styles for uniform text. XLSB font names and format codes are limited to 31 and 255 UTF-16 units respectively. Raw column widths round up to the nearest 1/256.
 
 <a id="java-start"></a>
 
@@ -244,7 +286,7 @@ Declare `xmlns:sw="urn:sheetweave"` on the workbook. Table elements and `span` u
 |---|---|---|
 | `sw:workbook` | Document | At least one sheet |
 | `sw:property` | Workbook, before sheets | Required `name` and `value` for a string document property |
-| `sw:sheet` | Workbook | Required `name`, optional `widths`, `widths-pixels` or `widths-raw`, `freeze-cols`, `freeze-rows` and `show-grid-lines` |
+| `sw:sheet` | Workbook | Required `name`, optional `widths`, `widths-pixels` or `widths-raw`, `freeze-cols`, `freeze-rows`, `used-range` and `show-grid-lines` |
 | `sw:ignore-error` | Sheet | Required `range` and `type`. Consumes no row |
 | `sw:text` | Sheet | One row with optional `span`, `height`, `sw:if`, `sw:value` and `format` |
 | `sw:spacer` | Sheet | `rows` defaults to 1. Supports `sw:if` |
@@ -366,7 +408,7 @@ Bind a `RichText` with `bind("status", status)` and `<td sw:value="status"/>`, o
 <td>Overdue <span class="warn"><sw:out value="item.days"/> days</span>, please review</td>
 ```
 
-Nested spans support font family, size, bold, italic and text color. Background, alignment and number format apply to the cell. All output modes write inline runs without a workbook-wide shared string table.
+Nested spans support font family, size, bold, italic and text color. Background, alignment and number format apply to the cell. XLSX writes inline runs in all modes. [XLSB](#xlsb) shares rich strings across the workbook.
 
 <a id="format"></a>
 
@@ -488,7 +530,7 @@ These flags control Excel indicators only. They do not fix data or suppress Java
 |---|---|---|
 | `MEMORY` (default) | After generation | Compressed bytes and possible copies on heap. Suitable for small attachments |
 | `STREAMING` | During generation, subject to buffering | No engine temp files. Suitable for direct file or HTTP output |
-| `TEMP_FILE` | After successful staging | Disk space for one compressed file. Generation failures leave the destination untouched |
+| `TEMP_FILE` | After successful staging | Disk space for the compressed file and possible XLSB row staging. Generation failures leave the destination untouched |
 
 Use these alternatives independently. Obtain a fresh one-pass source for each export.
 
@@ -529,7 +571,7 @@ try (TempWorkbook file = TempWorkbook.generate(dir, stream -> {
 
 ### Cleanup and recovery
 
-- The default is the JVM temp directory. Missing custom directories are created. Each export uses a unique `sheetweave-*.xlsx.part` file. Restrict directory access and budget disk space for concurrent exports.
+- The default is the JVM temp directory. Missing custom directories are created. Temporary files use unique `sheetweave-*.xlsx.part` or `sheetweave-*.xlsb.part` names. Restrict directory access and budget disk space for concurrent exports.
 - `TEMP_FILE` with `writeTo` attempts deletion after successful or failed copying. An exception during generation, including cancellation, triggers cleanup. Close handles returned by `stage()` and `generate()` yourself.
 - Deletion failures are logged and propagated. Inspect `getSuppressed()` when another error is primary. Interrupting a thread alone does not guarantee prompt cancellation.
 - A process crash can leave files behind. Run recovery **only at startup in a private directory with no active users**. It checks modification times and cannot detect live exports. Give each instance a separate directory. Avoid sweeping a shared system temp directory.

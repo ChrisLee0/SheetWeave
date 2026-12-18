@@ -2,12 +2,13 @@
 
 [English](README.md) · **简体中文**
 
-用 Java 8 生成 Excel `.xlsx` 报表。可以直接逐行写入，也可以用 XML 定义布局、用 SCSS 风格的规则设置样式。两种入口共用同一个 OOXML 写入器，运行时只需要 JDK。
+用 Java 8 生成 Excel `.xlsx` 和 `.xlsb` 报表。可以直接逐行写入，也可以用 XML 定义布局、用 SCSS 风格的规则设置样式。两种入口都支持两种文件格式，运行时只需要 JDK。
 
 **版本 0.1.0-SNAPSHOT，实验阶段。** 只生成新工作簿。暂不读取、修改已有 Excel 文件，也不解析 Excel 模板文件。旧版调用方请注意，`build()` 现在返回 `byte[]`，项目已移除 Apache POI。
 
 | 我想做什么 | 从这里开始 |
 |---|---|
+| 生成二进制 Excel 或直接下载 | [XLSB](#xlsb) |
 | 几行代码导出列表、多张工作表 | [Java 快速开始](#java-start) |
 | 固定表头、动态明细、条件文本、合并和表尾 | [完整模板示例](#template) |
 | 查询标签、表达式和循环变量 | [模板语法](#grammar) |
@@ -45,6 +46,7 @@ java -cp target/examples:target/classes SalesReport
 java -cp target/examples:target/classes RichReport
 java -cp target/examples:target/classes FormatReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
+java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 ```
 
 | 源码 | 输出文件 | 重点 |
@@ -52,7 +54,47 @@ java -Xmx32m -cp target/examples:target/classes StreamingReport
 | [SalesReport.java](examples/SalesReport.java) | `sales.xlsx` | [销售模板](src/test/resources/sales.sw.xml)、[样式表](src/test/resources/sales.scss)、合并表头 |
 | [RichReport.java](examples/RichReport.java) | `rich.xlsx` | 富文本、文档属性、忽略错误 |
 | [FormatReport.java](examples/FormatReport.java) | `formats.xlsx` | 数字、日期时间、毫秒 |
-| [StreamingReport.java](examples/StreamingReport.java) | `large.xlsx` | 1,000,001 条明细，手动换表 |
+| [StreamingReport.java](examples/StreamingReport.java) | `large.xlsx` 或 `large.xlsb` | 1,000,001 条明细，手动换表 |
+
+<a id="xlsb"></a>
+
+## 生成 XLSB
+
+默认输出 XLSX。调用 `.format(ExcelFormat.XLSB)` 即可复用现有 XML 模板、样式和绑定。文件扩展名由调用方设置，下载时请同步设置响应类型。下面的 `orders` 可以是只遍历一次的数据库游标。
+
+```java
+ExcelFormat format = ExcelFormat.XLSB;
+response.setContentType(format.contentType());
+response.setHeader("Content-Disposition", "attachment; filename=orders." + format.extension());
+SheetWeave.create()
+    .format(format)
+    .mode(SheetWeave.Mode.STREAMING)
+    .templateResource("sales.sw.xml")
+    .stylesheetResource("sales.scss")
+    .bind("orders", orders)
+    .bind("showNote", false)
+    .writeTo(response.getOutputStream());
+```
+
+Java 逐行写入也支持未知总行数。以下代码使用 `Iterable<String> ids` 和调用方提供的 `OutputStream output`。
+
+```java
+try (XlsbWriter book = new XlsbWriter(output)) {
+    WorkbookWriter.Sheet sheet = book.sheet("Orders").freezeTopRow()
+        .header(Header.of("ID", 16), Header.of("Status", 20));
+    for (String id : ids) sheet.row(id, "Open");
+    sheet.ignoreErrors("A2:A1048576", IgnoredError.NUMBER_STORED_AS_TEXT);
+}
+```
+
+需要运行时选择格式时，用 `try (WorkbookWriter book = format.writer(output))`。两种格式均支持多张工作表、合并边框、RGB 和 CSS 颜色、富文本、冻结、列宽、网格线、忽略错误、文档属性和日期数字格式。原来用 `XlsxWriter.Sheet` 声明变量的源码仍可用。直接导入嵌套类的代码请改为导入 `WorkbookWriter.Sheet`，升级后重新编译。
+
+**如何选择输出模式**
+
+- 只遍历一次，边生成边发送时，用 `STREAMING` 或 `new XlsbWriter(output)`。按批压缩写出，不创建临时文件。关闭工作簿后 ZIP 才完整。文件大小取决于数据分布。
+- 某些读取器（例如 Calamine）要求工作表开头提供数据范围。大表直接输出时，未知范围会省略可选的 `BrtWsDim`。已知时，在写行前调用 `sheet.usedRange("A1:B1001")`，或者设置 `<sw:sheet name="Orders" used-range="A1:B1001">`。范围包含表头、合并区域及表尾，必须和最终写出的区域一致。范围不匹配会在结束工作表时报错。
+- 行数未知且下游要求数据范围时，用 `TEMP_FILE`、`stage()` 或小文件的 `MEMORY`、`build()`。模板写入器会暂存压缩后的行并自动计算范围，数据源仍只读一遍。大表的 `TEMP_FILE` 在同一临时目录额外使用至多一份当前工作表的压缩行文件，结束或失败时尝试删除。
+- 普通文本随行写出。XLSB 的富文本用共享字符串表保存，每种不同的文本与字体组合占用内存。百万行都含不同富文本时，优先选择 XLSX，或把统一样式移到单元格上。XLSB 字体名最长 31 个 UTF-16 代码单元，格式码最长 255 个，原始列宽向上取整到 1/256。
 
 <a id="java-start"></a>
 
@@ -246,7 +288,7 @@ report.validateTemplate();  // 不访问模型或输出文件
 |---|---|---|
 | `sw:workbook` | 根节点 | 至少一张工作表 |
 | `sw:property` | 所有工作表之前 | 必填 `name` 和 `value`，写入字符串文档属性 |
-| `sw:sheet` | 工作簿内 | 必填 `name`，可设置 `widths` / `widths-pixels` / `widths-raw`、`freeze-cols`、`freeze-rows`、`show-grid-lines` |
+| `sw:sheet` | 工作簿内 | 必填 `name`，可设置 `widths` / `widths-pixels` / `widths-raw`、`freeze-cols`、`freeze-rows`、`used-range`、`show-grid-lines` |
 | `sw:ignore-error` | 工作表内 | 必填 `range`、`type`，不占行 |
 | `sw:text` | 工作表内 | 独占一行，支持 `span`、`height`、`sw:if`、`sw:value`、`format` |
 | `sw:spacer` | 工作表内 | `rows` 默认 1，支持 `sw:if` |
@@ -368,7 +410,7 @@ sheet.row(Cell.of(status).attribute("background-color", "#FFF2CC"));
 <td>逾期 <span class="warn"><sw:out value="item.days"/> 天</span>，请复核</td>
 ```
 
-`span` 可嵌套。每段可以设置字体、字号、粗体、斜体和文字颜色。背景、对齐和数字格式作用于整格。所有模式将富文本以行内片段写出，无需维护全工作簿的共享字符串表。
+`span` 可嵌套。每段可以设置字体、字号、粗体、斜体和文字颜色。背景、对齐和数字格式作用于整格。XLSX 在所有模式下将富文本以行内片段写出。[XLSB](#xlsb) 使用共享字符串表。
 
 <a id="format"></a>
 
@@ -492,7 +534,7 @@ XML 每次声明一种检查，如 `<sw:ignore-error range="A2:A100" type="numbe
 |---|---|---|---|
 | `MEMORY`，默认 | 整份文件生成后 | 堆内保存压缩文件，转字节时可能有副本 | 小报表、邮件附件 |
 | `STREAMING` | 生成中，受压缩和缓冲影响 | 无引擎临时文件 | 大报表直接写文件或 HTTP 响应 |
-| `TEMP_FILE` | 临时 XLSX 完成后 | 磁盘约一份压缩文件 | 生成失败时不向目标交付数据 |
+| `TEMP_FILE` | 临时工作簿完成后 | 压缩文件及可能的 XLSB 行暂存文件 | 生成失败时不向目标交付数据 |
 
 下面三种写法各自独立。若数据源只能遍历一次，每次导出都要重新取得数据源。
 
@@ -533,7 +575,7 @@ try (TempWorkbook file = TempWorkbook.generate(dir, stream -> {
 
 ### 清理与故障恢复
 
-- 未指定目录时使用 JVM 默认临时目录。自定义目录不存在时会创建。每次生成独立的 `sheetweave-*.xlsx.part` 文件。请限制目录访问权限，并为并发任务预留空间。
+- 未指定目录时使用 JVM 默认临时目录。自定义目录不存在时会创建。使用独立的 `sheetweave-*.xlsx.part` 或 `sheetweave-*.xlsb.part` 文件。请限制目录访问权限，并为并发任务预留空间。
 - `TEMP_FILE` 的 `writeTo` 在复制结束或失败时尝试删除文件。生成期间抛出异常或取消异常也会触发清理。`stage()` 和 `generate()` 成功返回后，必须由调用方关闭句柄。
 - 删除失败会记录警告并抛出异常。若已存在主要异常，注意检查 `getSuppressed()`。线程中断标志本身不保证立即取消任务。
 - 进程被强杀时可能留下文件。下列恢复操作只适用于**应用启动时、目录已存在且没有任何实例正在使用它**的场景。按修改时间清理，无法识别活跃任务。各实例应使用独立目录，避免扫描共享系统临时目录。

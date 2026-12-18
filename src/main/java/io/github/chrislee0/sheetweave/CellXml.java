@@ -1,39 +1,10 @@
 package io.github.chrislee0.sheetweave;
 
-import java.math.BigDecimal;
-import java.math.MathContext;
-import java.time.*;
-import java.util.*;
+import java.util.Map;
 import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
-/** SpreadsheetML value encoding, shared by template cells and direct Java rows. */
 final class CellXml {
-    private static final MathContext PRECISION = new MathContext(15);
-    private static final long EPOCH = LocalDate.of(1899, 12, 31).toEpochDay();
-    private static final double NANOS_PER_DAY = 86_400_000_000_000d;
-
-    static void append(StringBuilder row, String address, Object value, Map<String, String> style, Styles styles) {
-        if (value instanceof java.sql.Time) value = ((java.sql.Time) value).toLocalTime();
-        else if (value instanceof java.sql.Date) value = ((java.sql.Date) value).toLocalDate();
-        else if (value instanceof Date) {
-            Instant instant = Instant.ofEpochMilli(((Date) value).getTime());
-            value = LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
-        }
-
-        if (value instanceof LocalTime) {
-            style = defaultFormat(style, "hh:mm:ss");
-            value = serial(0, (LocalTime) value);
-        } else if (value instanceof LocalDate || value instanceof LocalDateTime) {
-            boolean dateOnly = value instanceof LocalDate;
-            LocalDateTime dt = dateOnly ? ((LocalDate) value).atStartOfDay() : (LocalDateTime) value;
-            check(dt.getYear() >= 1900 && dt.getYear() <= 9999, "Invalid Excel date");
-            long days = dt.toLocalDate().toEpochDay() - EPOCH;
-            if (days >= 60) days++; // Excel reserves serial 60 for the fictitious 1900-02-29.
-            style = defaultFormat(style, dateOnly ? "yyyy-mm-dd" : "yyyy-mm-dd hh:mm:ss");
-            value = serial(days, dt.toLocalTime());
-        }
-
-        int id = styles.id(style);
+    static void append(StringBuilder row, String address, Object value, Map<String, String> style, int id) {
         int start = row.length();
         try {
             appendValue(row, address, value, style, id);
@@ -51,41 +22,13 @@ final class CellXml {
         } else if (value instanceof Boolean) {
             row.append(" t='b'><v>").append((Boolean) value ? 1 : 0).append("</v></c>");
         } else if (value instanceof Number) {
-            row.append("><v>").append(number((Number) value)).append("</v></c>");
+            row.append("><v>").append(value).append("</v></c>");
         } else if (value instanceof RichText) {
             row.append(" t='inlineStr'><is>").append(((RichText) value).xml(style)).append("</is></c>");
         } else {
-            check(value instanceof CharSequence || value instanceof Character || value instanceof Enum,
-                    "Unsupported cell value type");
-            String text = value.toString();
-            check(text.length() <= 32767, "Excel text limit exceeded");
+            String text = (String) value;
             row.append(" t='inlineStr'><is><t xml:space='preserve'>").append(escape(text)).append("</t></is></c>");
         }
-    }
-
-    private static Map<String, String> defaultFormat(Map<String, String> style, String format) {
-        if (style.containsKey(Styles.FORMAT)) return style;
-        if (style.isEmpty()) return Collections.singletonMap(Styles.FORMAT, format);
-        Map<String, String> copy = new HashMap<>(style);
-        copy.put(Styles.FORMAT, format);
-        return copy;
-    }
-
-    private static BigDecimal serial(long days, LocalTime time) {
-        if (time.equals(LocalTime.MIDNIGHT)) return BigDecimal.valueOf(days).stripTrailingZeros();
-        return BigDecimal.valueOf(days + time.toNanoOfDay() / NANOS_PER_DAY).round(PRECISION).stripTrailingZeros();
-    }
-
-    private static String number(Number value) {
-        if (value instanceof Integer || value instanceof Short || value instanceof Byte) return value.toString();
-        BigDecimal n;
-        try { n = value instanceof BigDecimal ? (BigDecimal) value : new BigDecimal(value.toString()); }
-        catch (NumberFormatException e) { throw new SheetWeaveException("Number is not finite", e); }
-        check(n.stripTrailingZeros().precision() <= PRECISION.getPrecision(),
-                "Excel numeric precision exceeds 15 significant digits; bind a String instead");
-        double d = n.doubleValue();
-        check(Double.isFinite(d) && (d != 0 || n.signum() == 0), "Number outside Excel numeric range");
-        return n.toString();
     }
 
     /** Escape XML metacharacters and literal Excel _xHHHH_ sequences in a single pass. */
