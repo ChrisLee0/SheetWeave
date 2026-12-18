@@ -7,7 +7,7 @@ import java.util.regex.*;
 public final class Stylesheet {
     private static final Set<String> PROPERTIES = new HashSet<String>(Arrays.asList(
         "font-family", "font-size", "font-weight", "font-style", "color", "background-color",
-        "text-align", "vertical-align", "-excel-number-format", "-excel-wrap-text"));
+        "border-color", "border-style", "text-align", "vertical-align", "-excel-number-format", "-excel-wrap-text"));
     private static final Set<String> INHERITED = new HashSet<String>(Arrays.asList(
         "font-family", "font-size", "font-weight", "font-style", "color", "text-align"));
     private static final Pattern SIMPLE = Pattern.compile("(?:[a-z][a-z0-9-]*|\\*)?(?:[.#][a-zA-Z_][a-zA-Z0-9_-]*)*");
@@ -117,6 +117,8 @@ public final class Stylesheet {
                     if (colon <= 0) fail("Expected property: value");
                     String property = token.substring(0, colon).trim();
                     String value = token.substring(colon + 1).trim();
+                    // Both declarations target the same Excel numFmt, including in the cascade.
+                    if (property.equals("-excel-date-format")) property = "-excel-number-format";
                     if (!PROPERTIES.contains(property)) fail("Unsupported property: " + property);
                     if (value.isEmpty() || value.contains("!important")) fail("Empty value or unsupported !important");
                     if ((value.startsWith("\"") && value.endsWith("\"")) ||

@@ -1,23 +1,32 @@
-# SheetWeave · 织表
+# SheetWeave
 
-Java 8 Excel reports with HTML-style table templates and SCSS-style nested styles, powered by Apache POI.
+**English** · [简体中文](README.zh-CN.md)
 
-用 HTML 风格结构描述报表，用 SCSS 风格嵌套语法复用样式，用 Java 提供数据。
+Generate Excel `.xlsx` reports in Java 8 with no runtime dependencies beyond the JDK. Write rows directly when you control the data loop, or describe a report in XML and style it with nested SCSS-like rules. Both APIs use the same forward-only OOXML writer.
 
-**Status: 0.1.0-SNAPSHOT / experimental.** This is a working foundation, not a complete browser, Sass compiler or production reporting platform. API and template grammar may change before 1.0.
+**0.1.0-SNAPSHOT · Experimental.** SheetWeave creates new workbooks. It cannot read or edit existing Excel files. When upgrading from the Apache POI implementation, replace uses of `XSSFWorkbook` with `byte[]` from `build()` or stream with `writeTo(out)`. To preserve column widths from earlier native-writer builds, use `widthRaw` or `widths-raw`.
 
-## Requirements / 构建
+| Task | Guide |
+|---|---|
+| Export rows or create multiple sheets | [Java quick start](#java-start) |
+| Combine fixed headers, variable-length details and footers | [Complete template](#template) |
+| Look up tags, bindings and conditions | [Template reference](#grammar) |
+| Format cells, merged borders and text runs | [Styles](#styles) · [Rich text](#rich) · [Numbers and dates](#format) |
+| Set widths, freeze panes or suppress Excel warnings | [Sheet settings](#sheet) |
+| Choose memory, direct streaming or disk staging | [Output modes](#output) |
+| Export from MyBatis, manage transactions and rotate sheets | [Large exports](#large) |
+| Diagnose errors and check workbook limits | [Troubleshooting](#limits) |
 
-- JDK 8 or later; Maven 3.6.3 or later.
-- Apache POI **5.5.1**, pinned for Java 8 compatibility. POI 6.x is not a drop-in Java 8 upgrade.
-- Output: `.xlsx`, using in-memory `XSSFWorkbook`.
+## Installation
 
-```sh
+Use JDK 8 or later and Maven 3.6.3+. Run these commands at the repository root. JUnit is used only by tests.
+
+```bash
 mvn clean verify
 mvn install
 ```
 
-The GitHub Actions workflow tests Java 8, 17 and 21. Compiler release is 8, including Java API compatibility when compiling on newer JDKs. Maven coordinates below work **after local installation**; this project is not published to Maven Central.
+After installing locally, add this dependency to your application's `pom.xml`. Other build machines need the same artifact installed locally or published to your team's Maven repository.
 
 ```xml
 <dependency>
@@ -27,164 +36,591 @@ The GitHub Actions workflow tests Java 8, 17 and 21. Compiler release is 8, incl
 </dependency>
 ```
 
-## Quick start / 使用示例
+Run the four standalone examples from the repository root. On Windows, use `;` instead of `:` between Java classpath entries.
 
-Put templates and styles in your application's `src/main/resources/reports/`:
+```bash
+mkdir -p target/examples
+javac -encoding UTF-8 -cp target/classes -d target/examples examples/*.java
+java -cp target/examples:target/classes SalesReport
+java -cp target/examples:target/classes RichReport
+java -cp target/examples:target/classes FormatReport
+java -Xmx32m -cp target/examples:target/classes StreamingReport
+```
 
-**sales.sw.html** — XML-well-formed HTML-style syntax (closing tags required):
+| Program | Output | Features |
+|---|---|---|
+| [SalesReport.java](examples/SalesReport.java) | `target/sales.xlsx` | [Template](src/test/resources/sales.sw.xml), [stylesheet](src/test/resources/sales.scss), merged headers |
+| [RichReport.java](examples/RichReport.java) | `target/rich.xlsx` | Text runs, custom properties, error checks |
+| [FormatReport.java](examples/FormatReport.java) | `target/formats.xlsx` | Decimals, dates, millisecond timestamps |
+| [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` | 1,000,001 records split across two sheets |
 
-```html
-<sw:workbook xmlns:sw="urn:sheetweave">
-    <sw:sheet name="销售报表" widths="24,18" class="report">
-        <sw:text span="2" class="title" height="30">销售报表</sw:text>
-        <sw:spacer rows="1" />
-        <table>
-            <thead>
-                <tr><th>客户</th><th>销售额</th></tr>
-            </thead>
-            <tbody>
-                <tr sw:each="order : orders">
-                    <td sw:value="order.customer" />
-                    <td sw:value="order.amount" class="money" />
-                </tr>
-            </tbody>
-        </table>
-        <sw:text sw:if="showNote">备注：<sw:out value="note" /></sw:text>
-    </sw:sheet>
+<a id="java-start"></a>
+
+## 1. Java quick start
+
+Save this program as `Orders.java`. Configure widths and panes before writing rows. Opening another sheet finalizes the previous one.
+
+```java
+import io.github.chrislee0.sheetweave.*;
+import java.io.*;
+import java.math.BigDecimal;
+import java.nio.file.*;
+import java.time.LocalDate;
+import java.util.*;
+
+public class Orders {
+    public static void main(String[] args) throws IOException {
+        Map<String,String> header = new HashMap<>();
+        header.put("font-weight", "bold");
+        header.put("background-color", "#184A70");
+        header.put("color", "#FFFFFF");
+
+        try (OutputStream out = Files.newOutputStream(Paths.get("orders.xlsx"));
+             XlsxWriter book = new XlsxWriter(out)) {
+            book.property("Source", "Order service");
+            XlsxWriter.Sheet sheet = book.sheet("Orders")
+                .width(16, 20, 18).freeze(1, 2).hideGridLines()
+                .title("Order details", 3)
+                .styledRow(header, "ID", "Date", "Amount");
+
+            sheet.row("000123",
+                Cell.of(LocalDate.of(2026, 12, 18)).dateFormat("yyyy-mm-dd"),
+                Cell.of(new BigDecimal("1234.50")).numberFormat("#,##0.00"));
+            sheet.row("000124", null,
+                Cell.of(-20).numberFormat("#,##0.00;[Red](#,##0.00)")
+                    .attribute("font-weight", "bold"));
+            sheet.ignoreErrors("A3:A4", IgnoredError.NUMBER_STORED_AS_TEXT);
+
+            book.sheet("Summary").width(20, 12).row("Orders", 2);
+        }
+    }
+}
+```
+
+```bash
+javac -encoding UTF-8 -cp target/classes Orders.java
+java -cp .:target/classes Orders
+```
+
+- `title(text, span)` writes a bold heading starting in column A. Pass a styled `Cell` to customize the heading. Use XML for vertical merges.
+- `row(a, b, c)` appends a row. Use `row()` for an empty row or `row((Object) null)` for one blank cell to avoid Java varargs ambiguity.
+- `styledRow(map, ...)` applies a base style to each cell. `Cell.of(value).attribute(key, value)` overrides individual properties.
+- Create at least one sheet. Closing `XlsxWriter` completes the last row, workbook relationships and ZIP directory. The caller owns the destination stream.
+- To keep the result in memory, pass a `ByteArrayOutputStream` and call `toByteArray()` after closing the writer.
+
+<a id="template"></a>
+
+## 2. Complete template example
+
+Place the following two resources in `src/main/resources/reports/`. Copy [sheetweave.xsd](src/main/resources/sheetweave.xsd) alongside them for editor completion. The example writes a title, two header rows, two orders and a footer. You can replace the list with a one-pass `Iterable` without specifying a row count.
+
+### 2.1 Layout · `orders.sw.xml`
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<sw:workbook xmlns:sw="urn:sheetweave"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xsi:schemaLocation="urn:sheetweave sheetweave.xsd">
+  <sw:property name="ReportType" value="Orders"/>
+  <sw:sheet name="Orders" widths="10,16,18,18,22" freeze-rows="3"
+            freeze-cols="2" show-grid-lines="false" class="report">
+    <sw:ignore-error range="B4:B1048576" type="numberStoredAsText"/>
+    <sw:text id="title" span="5" height="28">Order details</sw:text>
+    <table>
+      <thead>
+        <tr>
+          <th rowspan="2">No.</th>
+          <th rowspan="2">ID</th>
+          <th colspan="3">Transaction</th>
+        </tr>
+        <tr><th>Date</th><th>Amount</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        <tr sw:each="order : orders" sw:index="loop" sw:if="order.visible">
+          <td sw:value="loop.number"/>
+          <td sw:value="order.id"/>
+          <td sw:value="order.date" format="yyyy-mm-dd"/>
+          <td sw:value="order.amount" class="money"/>
+          <td><sw:choose><sw:when test="order.amount &lt; 0"><span class="warn">Refund</span></sw:when><sw:otherwise>Paid</sw:otherwise></sw:choose></td>
+        </tr>
+      </tbody>
+      <tfoot sw:if="showNote">
+        <tr><td colspan="5">Note: <sw:out value="note"/></td></tr>
+      </tfoot>
+    </table>
+  </sw:sheet>
 </sw:workbook>
 ```
 
-**sales.scss**:
+### 2.2 Styles · `orders.scss`
 
 ```scss
 .report {
-    font-family: "微软雅黑";
+    font-family: "Microsoft YaHei";
     font-size: 11pt;
-
-    .title {
-        font-size: 20pt;
-        font-weight: bold;
+    #title { font-size: 16pt; font-weight: bold; text-align: center; }
+    thead th {
+        background-color: #184A70;
+        color: #FFFFFF;
         text-align: center;
+        vertical-align: middle;
+    }
+    .money { -excel-number-format: '#,##0.00;[Red](#,##0.00);"-"'; }
+    .warn { color: #CC0000; font-weight: bold; }
+    tfoot td { font-style: italic; -excel-wrap-text: true; }
+}
+```
+
+### 2.3 Bind data and export · `TemplateOrders.java`
+
+```java
+import io.github.chrislee0.sheetweave.*;
+import java.io.*;
+import java.math.BigDecimal;
+import java.nio.file.*;
+import java.time.LocalDate;
+import java.util.*;
+
+public class TemplateOrders {
+    static Map<String,Object> order(String id, String amount) {
+        Map<String,Object> row = new HashMap<>();
+        row.put("id", id);
+        row.put("date", LocalDate.of(2026, 12, 18));
+        row.put("amount", new BigDecimal(amount));
+        row.put("visible", true);
+        return row;
     }
 
-    thead {
-        th {
-            background-color: #305496;
-            color: #ffffff;
-            font-weight: bold;
+    public static void main(String[] args) throws IOException {
+        SheetWeave report = SheetWeave.create()
+            .templateResource("reports/orders.sw.xml")
+            .stylesheetResource("reports/orders.scss")
+            .property("Source", "Order service")
+            .bind("orders", Arrays.asList(order("000123", "1234.50"), order("000124", "-20")))
+            .bind("showNote", true)
+            .bind("note", "Reviewed")
+            .mode(SheetWeave.Mode.STREAMING);
+
+        try (OutputStream out = Files.newOutputStream(Paths.get("template-orders.xlsx"))) {
+            report.writeTo(out);
         }
     }
+}
+```
 
-    .money {
+To run directly from the repository root, put the resources in `reports/`. The current directory on the classpath makes them visible to the example.
+
+```bash
+javac -encoding UTF-8 -cp target/classes TemplateOrders.java
+java -cp .:target/classes TemplateOrders
+```
+
+Check `template-orders.xlsx`. The header merges cover `A2:A3`, `B2:B3` and `C2:E2`. Cell `B4` preserves the leading zeros, `D5` contains the number `-20`, `E5` shows **Refund** in red and `A6` reads “Note: Reviewed”.
+
+### 2.4 Load strings or files and validate before export
+
+`templateResource` and `stylesheetResource` load UTF-8 classpath resources. Use `template` and `stylesheet` for strings from disk, a database or a configuration service. The shorter examples below assume the imports above and an enclosing method that handles `IOException`.
+
+```java
+String xml = new String(Files.readAllBytes(Paths.get("reports/orders.sw.xml")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+String css = ".money { -excel-number-format: '#,##0.00'; }";
+Stylesheet.parse(css);  // Check stylesheet syntax only
+SheetWeave report = SheetWeave.create().template(xml).stylesheet(css);
+report.validateTemplate();  // No model access or output
+```
+
+Open `.sw.xml` as XML in IntelliJ IDEA. Request completion after `<tr ` for attributes or type `<` inside a row for child elements. The schema path is relative to the template. Runtime validation uses the bundled XSD offline. If compiling manually, add `src/main/resources` to the classpath.
+
+Generation always checks the XML structure. `validateTemplate()` lets you run this check before opening a cursor. Model properties, overlapping merges and final row counts require rendering. Stylesheet parsing checks syntax. Property values are checked as styles are applied.
+
+<a id="grammar"></a>
+
+## 3. Template reference
+
+Declare `xmlns:sw="urn:sheetweave"` on the workbook. Table elements and `span` use no namespace. Close all XML elements. Blocks render from top to bottom in source order. Each table starts at column A.
+
+| Element | Parent | Attributes and behavior |
+|---|---|---|
+| `sw:workbook` | Document | At least one sheet |
+| `sw:property` | Workbook, before sheets | Required `name` and `value` for a string document property |
+| `sw:sheet` | Workbook | Required `name`, optional `widths`, `widths-pixels` or `widths-raw`, `freeze-cols`, `freeze-rows` and `show-grid-lines` |
+| `sw:ignore-error` | Sheet | Required `range` and `type`. Consumes no row |
+| `sw:text` | Sheet | One row with optional `span`, `height`, `sw:if`, `sw:value` and `format` |
+| `sw:spacer` | Sheet | `rows` defaults to 1. Supports `sw:if` |
+| `table` | Sheet | Supports `sw:if` and direct `tr` children |
+| `thead`, `tbody`, `tfoot` | Table | Conditional sections containing rows, in source order |
+| `tr` | Table or section | `height`, `sw:each`, `sw:index` and `sw:if` |
+| `td`, `th` | Row | `rowspan`, `colspan`, `sw:value` and `format`. Style headers explicitly |
+| `span` | Inline content | Nestable text run styled by class or ID |
+| `sw:out` | Inline content | Required `value`. Inserts text, omitting null values |
+| `sw:choose` | Inline content | One or more `sw:when` branches and an optional final `sw:otherwise` |
+| `sw:when` | Choice | Required `test`. First matching branch wins |
+| `sw:otherwise` | End of choice | Fallback content |
+
+Use `id` and space-separated `class` names on layout elements. Heights are integer points from 1 to 409. Spans default to 1. Each row skips columns reserved by earlier row spans. The next block starts below the last merged row.
+
+```xml
+<sw:text span="3" height="24" sw:value="reportTitle"/>
+<sw:spacer rows="2"/>
+<table sw:if="showSummary">
+  <tr><th colspan="2">Total</th><td sw:value="total" format="#,##0.00"/></tr>
+</table>
+```
+
+### Loops, conditions and expressions
+
+```xml
+<tr sw:each="item : items" sw:index="pos" sw:if="!item.hidden">
+  <td sw:value="pos.number"/>
+  <td sw:value="item.customer.name"/>
+  <td><sw:choose>
+    <sw:when test="item.amount >= 10000">Large</sw:when>
+    <sw:when test="item.amount > 0">Regular</sw:when>
+    <sw:otherwise>Other</sw:otherwise>
+  </sw:choose></td>
+</tr>
+```
+
+- Bind an `Iterable` or array with `bind("items", items)`. Arrays are copied to a list. Prefer lazy iterables for large datasets. An empty collection writes no detail rows. A null loop source is invalid.
+- `pos.index` starts at zero, `pos.number` starts at one, `pos.first` identifies the first item and `pos.even` uses the one-based number. Filtering happens after numbering. Filter upstream for consecutive visible numbers.
+- A false `sw:if` consumes no row. Conditional cells would shift columns, so use `sw:choose` inside a fixed cell instead.
+- `sw:value` preserves the data type and requires an empty element. `sw:out` interpolates text, as in `<td>Customer: <sw:out value="item.name"/></td>`. Outer whitespace is trimmed. Whitespace between runs can remain.
+- Paths resolve Map keys and public JavaBean getters. A null leaf writes a blank cell. Missing keys and null intermediate objects raise errors. Bind trusted DTOs because getters execute application code.
+- Values include paths, quoted strings, decimals, `true`, `false` and `null`. Conditions accept booleans, leading `!` or one comparison using `==`, `!=`, `>`, `>=`, `<` or `<=`. Ordered comparisons require numbers. Escape XML attribute characters as `&lt;` and `&amp;`.
+- Compute arithmetic, compound conditions and totals in Java or SQL. Method-call syntax, scripts and ternaries are unsupported. See section 9 for one-pass totals.
+
+<a id="styles"></a>
+
+## 4. Styles and selectors
+
+```scss
+/* Combine classes with class="money negative" */
+.report {
+    th, td { vertical-align: middle; }
+    td.money {
         text-align: right;
         -excel-number-format: "#,##0.00";
-        &.negative { color: #c62828; }
+        &.negative { color: #B42318; }
     }
+    #note { -excel-wrap-text: true; }
+    & .muted { font-style: italic; }
 }
+```
+
+Use `*`, element names, `.class`, `#id`, compound selectors, whitespace descendants, comma lists, nesting and a leading `&`. Match `sw:sheet` as `sheet` and `sw:text` as `text`. Specificity compares ID, class and element counts in that order. Later declarations win ties. Assign `negative` explicitly.
+
+| Property | Values | Inherited |
+|---|---|---|
+| `font-family` | Font name, optionally quoted | Yes |
+| `font-size` | Integer from `1pt` to `409pt` | Yes |
+| `font-weight` | `normal`, `bold` | Yes |
+| `font-style` | `normal`, `italic` | Yes |
+| `color` | RGB or named color | Yes |
+| `background-color` | RGB or named color | No |
+| `text-align` | `left`, `center`, `right` | Yes |
+| `vertical-align` | `top`, `middle`, `bottom` | No |
+| `-excel-number-format` | Excel display code | No |
+| `-excel-date-format` | Alias for the same format property | No |
+| `-excel-wrap-text` | `true`, `false` | No |
+| `border-color` | RGB or named color, default black | No |
+| `border-style` | `thin`, `medium`, `thick`, `dashed`, `dotted`, `double`, `none` | No |
+
+### Borders on ordinary and merged cells
+
+One class can style both. A color alone selects a thin line. Omitting both border properties leaves the cell borderless. Merged ranges receive perimeter edges only.
+
+```scss
+.box { border-color: DodgerBlue; border-style: medium; }
+```
+
+```xml
+<tr><td class="box" colspan="3" rowspan="2">Merged</td><td class="box">Regular</td></tr>
 ```
 
 ```java
-Map<String, Object> order = new HashMap<>();
-order.put("customer", "客户 A");
-order.put("amount", new BigDecimal("12345.67"));
+String blue = "rgb(30, 144, 255)";
+sheet.title(Cell.of("Merged title").attribute("border-color", blue), 3)
+     .row(Cell.of("Regular cell").attribute("border-color", blue));
+```
 
-try (OutputStream output = Files.newOutputStream(Paths.get("sales.xlsx"))) {
-    SheetWeave.create()
-        .templateResource("reports/sales.sw.html")
-        .stylesheetResource("reports/sales.scss")
-        .bind("orders", Arrays.asList(order))
-        .bind("showNote", true)
-        .bind("note", "已复核")
-        .writeTo(output);
+Fonts, rich text, backgrounds and borders accept `#1E90FF`, `rgb(30, 144, 255)` or one of 148 case-insensitive opaque CSS names such as `DodgerBlue`. Channels are integers from 0 to 255. No indexed palette is required.
+
+Apply backgrounds to actual cells such as `thead th`. Wrapping does not calculate row height. The parser supports a subset of SCSS without variables, functions, imports, pseudo-classes, child combinators, `!important`, inline `style`, Flexbox or Grid. `attribute()` accepts the listed properties, not arbitrary XML.
+
+<a id="rich"></a>
+
+## 5. Rich text
+
+```java
+RichText status = RichText.create()
+    .append("Status: ")
+    .append("Overdue", f -> f.family("Arial").bold().fontSize(14).color("#C00000"))
+    .append(" Please review", f -> f.italic().attribute("color", "#154CAB"));
+sheet.row(Cell.of(status).attribute("background-color", "#FFF2CC"));
+```
+
+Bind a `RichText` with `bind("status", status)` and `<td sw:value="status"/>`, or combine runs directly in a template.
+
+```xml
+<td>Overdue <span class="warn"><sw:out value="item.days"/> days</span>, please review</td>
+```
+
+Nested spans support font family, size, bold, italic and text color. Background, alignment and number format apply to the cell. All output modes write inline runs without a workbook-wide shared string table.
+
+<a id="format"></a>
+
+## 6. Numbers, dates and times
+
+```java
+sheet.row(
+    Cell.of(new BigDecimal("12345.678")).numberFormat("#,##0.00"),
+    Cell.of(0.125).numberFormat("0.00%"),
+    Cell.of(LocalDate.of(2026, 12, 18)).dateFormat("dd/mm/yyyy"),
+    Cell.of(java.time.LocalTime.NOON).dateFormat("hh:mm:ss")
+);
+```
+
+| Input | Excel format code | Typical display |
+|---|---|---|
+| `12345.678` | `#,##0.00` | 12,345.68 |
+| `0.125` | `0.00%` | 12.50% |
+| `42` | `000000` | 000042 |
+| `-20` | `#,##0.00;[Red](#,##0.00);"-"` | Red (20.00), dash for zero |
+| `LocalDate` | `dd/mm/yyyy` | 18/12/2026 |
+| `LocalDateTime` | `yyyy-mm-dd hh:mm:ss.000` | 2026-12-18 09:30:45.123 |
+
+- Use Excel codes. `mm` means minutes after hours or before seconds and months in dates. Display depends on locale. Quote SCSS codes containing semicolons.
+- `numberFormat` and `dateFormat` set the same property. The last call wins. XML `format` overrides stylesheet rules, which override defaults. The writer does not validate the full format grammar.
+- Defaults are `yyyy-mm-dd`, `hh:mm:ss` and `yyyy-mm-dd hh:mm:ss`. Supported types include `LocalDate`, `LocalTime`, `LocalDateTime`, `java.sql.Date`, `java.sql.Time` and `java.util.Date`. The last uses the JVM default time zone. Convert zoned timestamps to the report's local time before binding.
+- Dates use Excel's 1900 system for years 1900–9999. Formatting preserves numeric values and does not parse text into dates. Booleans remain booleans. Characters, strings and enums are text. A leading `=` never creates a formula.
+- Numbers exceeding 15 significant digits raise an error. Bind long identifiers, leading-zero codes and exact high-precision decimals as strings.
+
+<a id="sheet"></a>
+
+## 7. Sheet settings and document properties
+
+```java
+book.property("Department", "Finance");
+XlsxWriter.Sheet sheet = book.sheet("Details")
+    .width(16, 24, 18)
+    .freeze(1, 2)
+    .showGridLines(false);
+sheet.row("ID", "Customer", "Amount");
+sheet.row("001", "A", 100);
+sheet.ignoreErrors("A2:A1048576", IgnoredError.NUMBER_STORED_AS_TEXT);
+sheet.ignoreErrors("C2", IgnoredError.FORMULA, IgnoredError.EVAL_ERROR);
+```
+
+- `freeze(columns, rows)` takes columns first. `freezeTopRow()` freezes the first row, `freezeTopRow(3)` freezes three and `freezeTopRow(0)` clears the row freeze. All three preserve frozen columns. Omit unused freeze directions in XML.
+- `hideGridLines()` is equivalent to `showGridLines(false)`. Set widths, gridlines and panes before the first row, including title rows.
+- `property(name, value)` stores string metadata. Both builders accept it. A template property overrides an identically named Java property. Avoid names differing only in case and never store secrets here.
+
+### Column widths
+
+| Java | XML sheet attribute | Unit |
+|---|---|---|
+| `width(12, 20)` | `widths="12,20"` | Target display characters, above 0 through 254.29 |
+| `widthPixels(89, 145)` | `widths-pixels="89,145"` | Total integer pixels including padding, 1–1785 |
+| `widthRaw(12, 20)` | `widths-raw="12,20"` | Unmodified OOXML width, above 0 through 255 |
+
+Java calls append columns. For example, `sheet.width(12).widthPixels(100).widthRaw(12)` configures A, B and C. XML accepts one width unit per sheet.
+
+The model assumes Calibri 11 pt, 96 DPI, 100% zoom and a maximum digit width of 7 pixels. It uses [Microsoft's width formula](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.column?view=openxml-3.0.1) with 5 pixels of padding and estimates sub-character widths at 12 pixels per character. It rounds up to the next representable two-decimal display value. A target of 12 gives 89 pixels, while 12.01 gives 90 pixels and approximately 12.14 displayed characters. Widths beyond the writer's raw limit of 255 are rejected. Fonts, clients and display settings may change the result.
+
+### Ignore Excel warnings
+
+Call `ignoreErrors` before switching sheets. Supply one A1 cell or rectangle per call. Repeated calls on the same range combine checks. Prefer a single range over thousands of references. XML accepts one check per declaration, for example `<sw:ignore-error range="A2:A100" type="numberStoredAsText"/>`.
+
+| Java `IgnoredError` | XML `type` | Check |
+|---|---|---|
+| `NUMBER_STORED_AS_TEXT` | `numberStoredAsText` | Numeric text |
+| `TWO_DIGIT_TEXT_YEAR` | `twoDigitTextYear` | Two-digit year |
+| `EVAL_ERROR` | `evalError` | Evaluation error |
+| `FORMULA` | `formula` | Inconsistent formula |
+| `FORMULA_RANGE` | `formulaRange` | Omitted adjacent cells |
+| `UNLOCKED_FORMULA` | `unlockedFormula` | Unlocked formula |
+| `EMPTY_CELL_REFERENCE` | `emptyCellReference` | Reference to a blank cell |
+| `LIST_DATA_VALIDATION` | `listDataValidation` | List validation |
+| `CALCULATED_COLUMN` | `calculatedColumn` | Inconsistent calculated column |
+
+These flags control Excel indicators only. They do not fix data or suppress Java exceptions. Formula creation and structured Excel tables are unsupported.
+
+<a id="output"></a>
+
+## 8. Output modes and temporary files
+
+`mode(...)` controls `SheetWeave.writeTo(out)`. All modes share the same compression engine.
+
+| Mode | First destination write | Resources and use |
+|---|---|---|
+| `MEMORY` (default) | After generation | Compressed bytes and possible copies on heap. Suitable for small attachments |
+| `STREAMING` | During generation, subject to buffering | No engine temp files. Suitable for direct file or HTTP output |
+| `TEMP_FILE` | After successful staging | Disk space for one compressed file. Generation failures leave the destination untouched |
+
+Use these alternatives independently. Obtain a fresh one-pass source for each export.
+
+```java
+byte[] attachment = report.build(); // Always materializes in memory
+
+report.mode(SheetWeave.Mode.STREAMING).writeTo(output);
+
+report.mode(SheetWeave.Mode.TEMP_FILE)
+    .tempDirectory(Paths.get("/data/sheetweave/instance-1"))
+    .writeTo(output);
+```
+
+The caller owns the stream. Direct output can leave partial bytes after a failure. Staging cannot prevent a transfer from failing midway. To publish a file atomically, write a temporary path on the same filesystem, close it successfully and request an atomic move where supported.
+
+### Separate generation and transfer
+
+`stage()` always writes a temporary file. The caller owns the returned handle and can obtain the exact size before downloading.
+
+```java
+try (TempWorkbook file = report.tempDirectory(dir).stage()) {
+    long bytes = file.size();
+    file.writeTo(output);
 }
 ```
 
-Import `io.github.chrislee0.sheetweave.SheetWeave`, standard `java.io`, `java.nio.file`, `java.util`, and `java.math.BigDecimal` types as needed. `.template(String)` and `.stylesheet(String)` accept text directly.
+For direct Java rows, close the writer inside the `TempWorkbook.generate` callback.
 
-`writeTo` closes its internal workbook, **not** the caller's stream. `build()` returns an `XSSFWorkbook` that the caller must close. Each build has its own POI style cache. Builders and bound data are not thread-safe.
+```java
+try (TempWorkbook file = TempWorkbook.generate(dir, stream -> {
+    try (XlsxWriter book = new XlsxWriter(stream)) {
+        book.sheet("Details").row("ID", "Status").row("001", "Open");
+    }
+})) {
+    file.writeTo(output);
+}
+```
 
-A complete runnable example is in [`examples/SalesReport.java`](examples/SalesReport.java). The round-trip test and resources demonstrate multi-row headers, conditional rows and branching.
+### Cleanup and recovery
 
-## Implemented template grammar
+- The default is the JVM temp directory. Missing custom directories are created. Each export uses a unique `sheetweave-*.xlsx.part` file. Restrict directory access and budget disk space for concurrent exports.
+- `TEMP_FILE` with `writeTo` attempts deletion after successful or failed copying. An exception during generation, including cancellation, triggers cleanup. Close handles returned by `stage()` and `generate()` yourself.
+- Deletion failures are logged and propagated. Inspect `getSuppressed()` when another error is primary. Interrupting a thread alone does not guarantee prompt cancellation.
+- A process crash can leave files behind. Run recovery **only at startup in a private directory with no active users**. It checks modification times and cannot detect live exports. Give each instance a separate directory. Avoid sweeping a shared system temp directory.
 
-| Construct | Behavior |
+```java
+Path dir = Files.createDirectories(Paths.get("/data/sheetweave/instance-1"));
+int removed = TempWorkbook.cleanupBefore(dir,
+    java.time.Instant.now().minus(java.time.Duration.ofDays(1)));
+```
+
+<a id="large"></a>
+
+## 9. Database cursors, HTTP downloads and sheet rotation
+
+### 9.1 MyBatis Cursor and Spring
+
+These integration snippets assume your application provides Spring, MyBatis, Servlet APIs, a mapper and an order DTO with public getters for `id`, `date`, `amount` and `visible`. Call the service through the Spring proxy and keep the download outside the database transaction.
+
+Consume the cursor inside the service. The finally block attempts cleanup if closing the cursor fails after staging.
+
+```java
+@Transactional(readOnly = true)
+public TempWorkbook generateReport() throws IOException {
+    TempWorkbook ready = null;
+    try {
+        try (Cursor<OrderDTO> cursor = mapper.export()) {
+            ready = SheetWeave.create()
+                .tempDirectory(Paths.get("/data/sheetweave/instance-1"))
+                .templateResource("reports/orders.sw.xml")
+                .stylesheetResource("reports/orders.scss")
+                .bind("orders", cursor)
+                .bind("showNote", false)
+                .stage();
+        }
+        TempWorkbook result = ready;
+        ready = null;
+        return result;
+    } finally {
+        if (ready != null) ready.close();
+    }
+}
+```
+
+The controller owns the returned handle. If a transaction interceptor fails after the method returns, the controller might never receive it. Keep startup recovery enabled for that case.
+
+```java
+public void download(HttpServletResponse response) throws IOException {
+    try (TempWorkbook file = service.generateReport()) {
+        response.setContentType(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition", "attachment; filename=orders.xlsx");
+        response.setContentLengthLong(file.size());
+        file.writeTo(response.getOutputStream());
+    }
+}
+```
+
+For direct streaming, set response headers first, omit the unknown content length and call `report.mode(SheetWeave.Mode.STREAMING).writeTo(response.getOutputStream())` inside the open cursor transaction. A slow download can hold the connection longer.
+
+- Bind a cursor to one loop only. Do not count by traversing it or reuse it across `build()` and `writeTo()`.
+- Count before opening the cursor or accumulate totals during export. Another query on the same connection may cause the driver to buffer unread results.
+- Test with realistic row sizes and concurrency. Driver buffers, application collections and downstream HTTP buffering affect memory independently.
+
+### 9.2 Rotate sheets and calculate a one-pass total
+
+Add these methods to `Orders` from section 1. They consume an `Iterable<String>`, repeat the header every million records and create a separate summary. Empty input still produces a header.
+
+```java
+static void exportIds(Iterable<String> ids, OutputStream out) throws IOException {
+    try (XlsxWriter book = new XlsxWriter(out)) {
+        int page = 1;
+        int rows = 0;
+        long total = 0;
+        XlsxWriter.Sheet sheet = newPage(book, page);
+        for (String id : ids) {
+            if (rows == 1_000_000) {
+                sheet = newPage(book, ++page);
+                rows = 0;
+            }
+            sheet.row(++total, id);
+            rows++;
+        }
+        book.sheet("Summary").row("Total rows", total);
+    }
+}
+
+static XlsxWriter.Sheet newPage(XlsxWriter book, int page) {
+    return book.sheet("Data " + page).width(14, 28).freeze(0, 1)
+        .ignoreErrors("B2:B1000001", IgnoredError.NUMBER_STORED_AS_TEXT)
+        .row("No.", "ID");
+}
+```
+
+Templates do not automatically rotate sheets. Use Java or partition the input upstream. Count titles, headers, spacers, merged rows and footers against the sheet limit.
+
+<a id="limits"></a>
+
+## 10. Limits and troubleshooting
+
+| Resource | Current behavior |
 |---|---|
-| `sw:workbook` / `sw:sheet` | Multiple named sheets |
-| `sw:sheet widths="24,18"` | Sheet-wide widths in approximate Excel character units |
-| `sw:sheet freeze-rows="4"` | Freeze top four physical rows |
-| `sw:text span="2" height="30"` | Text/bound value, optional horizontal merge and point height |
-| `sw:spacer rows="1"` | Vertical blank rows |
-| `table`, `thead`, `tbody`, `tfoot`, `tr`, `td`, `th` | Tables render top to bottom in source order |
-| `rowspan` / `colspan` | Merged cells; overlapping spans and Excel bounds are rejected |
-| `sw:value="order.amount"` | Preserve bound scalar type |
-| `sw:each="order : orders"` on `tr` | Iterate an `Iterable` or array |
-| `sw:index="loop"` | `loop.index`, `number`, `first`, `even`; index is before filtering |
-| `sw:if="condition"` | On blocks, sections or rows; omitted content takes no space |
-| `sw:choose`, `sw:when test="..."`, `sw:otherwise` | First matching textual branch inside a cell/text block |
-| `sw:out value="note"` | Convert a scalar to inline text |
+| Sheet | 1,048,576 rows and 16,384 columns through XFD |
+| Sheet name | 1–31 characters, unique ignoring case. Avoid `[ ] : * ? / \` and leading or trailing apostrophes |
+| Cell text | 32,767 UTF-16 units across all runs |
+| Workbook styles | Up to 10,000 styles, 512 fonts and 200 custom formats including generated styles |
+| Merges | Up to 100,000 ranges per sheet. Each template table merge covers at most 1,000,000 cells |
+| Layout | Values go in the top-left cell. Borders follow the perimeter. No nested or side-by-side tables |
+| Streaming memory | Current row, active spans, template DOM, model, styles, sheet names, merge references and ignored ranges remain in memory |
+| Concurrency | Create separate builders, writers and cursors per task. Flushed rows cannot be edited |
 
-Conditions on individual cells are rejected to avoid column shifts. Nesting tables inside cells is not supported. Sections render in source order, including `tfoot`. Cell content supports literal text, `sw:out` and `sw:choose`; arbitrary inline HTML is not supported. A `sw:value` cell must otherwise be empty. Text content is trimmed at its outer edges.
-
-## Expressions and data types
-
-- Property paths through Maps or public JavaBean getters: `order.customer.name`.
-- Literals: `null`, `true`, `false`, decimal numbers, quoted strings.
-- Conditions: boolean property, `!boolean`, or **one comparison**: `order.amount >= 10000`, `order.status == 'PAID'`, `note != null`.
-- Ordered comparisons require numbers. Decimal comparisons use `BigDecimal`.
-- In XML attributes, escape `<` as `&lt;` and `&` as `&amp;`.
-- Unknown fields and null intermediate paths raise errors. A known property with a null value produces a blank cell.
-- No method-call syntax, arbitrary class access, constructors, script execution, arithmetic, `&&`, `||` or ternaries in this version.
-- JavaBean getters still execute application code: bind trusted DTOs, not arbitrary executable objects.
-- Numeric values remain numbers, booleans remain booleans; `LocalDate`, `LocalDateTime` and `java.util.Date` are supported. Date display formats must be set explicitly. `java.util.Date` conversion follows the JVM default timezone; prefer `LocalDate`/`LocalDateTime` for predictable local report values.
-- Numeric inputs exceeding 15 significant digits or double range are rejected. Bind identifiers/high-precision decimals as **String** when exact text preservation is required. Excel's underlying numeric representation is floating point.
-- Strings beginning with `=` remain strings, never implicit formulas.
-
-## SCSS-style subset
-
-Supported:
-
-- Nested rules: `.report { .money { ... } }`.
-- A single leading parent reference: `&.negative`, `& .child`.
-- Comma-separated selector lists, including nested combinations.
-- Type selectors (`sheet`, `text`, `table`, `thead`, `tr`, `td`, `th`), `.class`, `#id`, `*`, compound selectors and descendant selectors.
-- `/* comments */`, quoted values including semicolons in Excel number formats.
-- Specificity: ID count, then class count, then type count; later declarations win ties.
-- Inheritance: font family/size/weight/style, text color and horizontal alignment. Backgrounds and number formats do not inherit. Apply number formats to the actual cell class.
-- `sw:` is stripped for type matching: `sw:sheet` matches `sheet`.
-
-Supported properties:
-
-| Property | Values |
+| Symptom | What to check |
 |---|---|
-| `font-family` | Font name; quotes optional |
-| `font-size` | Integer `pt`, 1–409 |
-| `font-weight` | `normal`, `bold` |
-| `font-style` | `normal`, `italic` |
-| `color`, `background-color` | `#RRGGBB` |
-| `text-align` | `left`, `center`, `right` |
-| `vertical-align` | `top`, `middle`, `bottom` |
-| `-excel-number-format` | Excel number format string |
-| `-excel-wrap-text` | `true`, `false` |
+| `Invalid XML template` | Inspect the line and column, namespaces, closing tags, attribute placement and XML escaping |
+| `Missing sheetweave.xsd` | Ensure the schema is at the JAR root. Copy resources when compiling manually |
+| `Unknown property` | Verify binding names, Map keys and public getters. Missing keys differ from null values |
+| IDs lose zeros or display in scientific notation | Retrieve and bind strings. Optionally suppress numeric-text warnings |
+| Amounts ignore formatting | Bind a number with `sw:value` and apply the style directly to the cell |
+| `Overlapping rowspan/colspan` | Check whether a horizontal merge crosses a column reserved by an earlier row |
+| Incomplete download | Check writer closure, client connectivity and server exceptions. Discard partial output and retry with fresh data |
+| Export exception | Template, style and data errors usually raise `SheetWeaveException`. I/O may raise `IOException` or `UncheckedIOException`. Preserve the cause |
 
-Unknown properties fail during parsing; invalid property values fail when the rule is applied. No Sass variables, mixins, imports, interpolation, functions, pseudo-classes, child/sibling combinators, inline `style`, `!important`, borders, flexbox or CSS grid yet. `.negative` is a class you explicitly attach; automatic conditional class binding is planned. This is **not full Sass/SCSS compatibility**.
+## Development and license
 
-## Design and limits
-
-See [`docs/architecture.md`](docs/architecture.md) for the design and staged roadmap.
-
-- XML parser rejects DOCTYPE, external entities and external schema access.
-- Stylesheets and templates are application-owned configuration, not an untrusted public upload service. This is not a resource-exhaustion sandbox.
-- Uses in-memory POI and a DOM template. Large datasets can consume substantial memory; SXSSF streaming is not implemented.
-- A merged area is limited to 1,000,000 physical cells; distinct styles to 10,000 per workbook.
-- No automatic width/height measurement. Fonts and wrapping depend on the spreadsheet viewer.
-- The sheet has one shared column grid. Independent nested/side-by-side table grids are not implemented.
-- No formula evaluation, images, charts, template workbook import, automatic subtotals or dynamic whole-column removal yet.
-- Error messages identify expressions/elements; SCSS parser errors include line numbers. Exact template source-position diagnostics are planned.
-
-## Contributing
-
-Run `mvn clean verify` before submitting a pull request. Add round-trip POI assertions for observable workbook behavior. Keep Java 8 compatibility, fail clearly on unsupported grammar, and document any syntax change. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
-
-## License
-
-MIT. Apache POI and its transitive dependencies retain their respective licenses. SheetWeave is an independent project, not an Apache Software Foundation project.
+- [XML schema](src/main/resources/sheetweave.xsd) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md)
+- [Workbook tests](src/test/java/io/github/chrislee0/sheetweave/SheetWeaveTest.java) · [Stylesheet tests](src/test/java/io/github/chrislee0/sheetweave/StylesheetTest.java)
+- [MIT License](LICENSE)

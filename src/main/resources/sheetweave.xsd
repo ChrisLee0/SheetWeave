@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:sw="urn:sheetweave"
+           targetNamespace="urn:sheetweave" elementFormDefault="unqualified">
+  <xs:simpleType name="Expression">
+    <xs:restriction base="xs:token"><xs:minLength value="1"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="SheetName">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/><xs:maxLength value="31"/>
+      <xs:pattern value="[^\[\]:*?/\\]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Widths">
+    <xs:restriction base="xs:string"><xs:pattern value="\s*[0-9]+(\.[0-9]+)?\s*(,\s*[0-9]+(\.[0-9]+)?\s*)*"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Binding">
+    <xs:restriction base="xs:string"><xs:pattern value="\s*[A-Za-z_][A-Za-z0-9_]*\s*:\s*[^:\s][^:]*"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Alias">
+    <xs:restriction base="xs:string"><xs:pattern value="[A-Za-z_][A-Za-z0-9_]*"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name='Rows'><xs:restriction base='xs:positiveInteger'><xs:maxInclusive value='1048576'/></xs:restriction></xs:simpleType>
+  <xs:simpleType name='Columns'><xs:restriction base='xs:positiveInteger'><xs:maxInclusive value='16384'/></xs:restriction></xs:simpleType>
+  <xs:simpleType name='Height'><xs:restriction base='xs:positiveInteger'><xs:maxInclusive value='409'/></xs:restriction></xs:simpleType>
+  <xs:simpleType name='FreezeRows'><xs:restriction base='xs:positiveInteger'><xs:maxInclusive value='1048575'/></xs:restriction></xs:simpleType>
+  <xs:simpleType name='FreezeCols'><xs:restriction base='xs:positiveInteger'><xs:maxInclusive value='16383'/></xs:restriction></xs:simpleType>
+  <xs:attributeGroup name="Style">
+    <xs:attribute name="id" type="xs:string"/>
+    <xs:attribute name="class" type="xs:string"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="Visible">
+    <xs:attributeGroup ref="sw:Style"/>
+    <xs:attribute name="if" form="qualified" type="sw:Expression">
+      <xs:annotation><xs:documentation>条件为真时输出该块或整行。隐藏后不占行。</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="Value">
+    <xs:attribute name="format">
+      <xs:annotation><xs:documentation>Excel 显示格式，例如 #,##0.00、0.00% 或 yyyy-mm-dd hh:mm:ss。优先于样式表，不转换文本。</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value=".*\S.*"/></xs:restriction></xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="value" form="qualified" type="sw:Expression">
+      <xs:annotation><xs:documentation>绑定类型化的值，例如 order.amount。使用时请留空标签内容。</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+
+  <xs:element name="workbook">
+    <xs:annotation><xs:documentation>工作簿，至少包含一张工作表。</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="property" form="qualified" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation><xs:documentation>工作簿自定义字符串属性，在工作表之前声明。</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="name" type="sw:Expression" use="required"/>
+            <xs:attribute name="value" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="sheet" form="qualified" type="sw:Sheet" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attributeGroup ref="sw:Style"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:complexType name="Sheet">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="text" form="qualified" type="sw:Text">
+        <xs:annotation><xs:documentation>独占一行的标题或说明。span 指定横向合并列数。</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="spacer" form="qualified">
+        <xs:annotation><xs:documentation>插入空行，默认一行。</xs:documentation></xs:annotation>
+        <xs:complexType>
+          <xs:attributeGroup ref="sw:Visible"/>
+          <xs:attribute name="rows" type="sw:Rows"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="ignore-error" form="qualified">
+        <xs:annotation><xs:documentation>忽略指定单元格或矩形区域的检查提示，例如 A2:A1048576。不会修改数据。</xs:documentation></xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="range" use="required">
+            <xs:simpleType><xs:restriction base="xs:string">
+              <xs:pattern value="[A-Za-z]{1,3}[1-9][0-9]{0,6}(:[A-Za-z]{1,3}[1-9][0-9]{0,6})?"/>
+            </xs:restriction></xs:simpleType>
+          </xs:attribute>
+          <xs:attribute name="type" use="required">
+            <xs:simpleType><xs:restriction base="xs:string">
+              <xs:enumeration value="numberStoredAsText"/>
+              <xs:enumeration value="evalError"/>
+              <xs:enumeration value="twoDigitTextYear"/>
+              <xs:enumeration value="formula"/>
+              <xs:enumeration value="formulaRange"/>
+              <xs:enumeration value="unlockedFormula"/>
+              <xs:enumeration value="emptyCellReference"/>
+              <xs:enumeration value="listDataValidation"/>
+              <xs:enumeration value="calculatedColumn"/>
+            </xs:restriction></xs:simpleType>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="table" type="sw:Table"/>
+    </xs:choice>
+    <xs:attributeGroup ref="sw:Style"/>
+    <xs:attribute name="name" type="sw:SheetName" use="required"/>
+    <xs:attribute name="widths" type="sw:Widths">
+      <xs:annotation><xs:documentation>目标显示字符数，例如 22,18,18。按参考字体向上取可显示值，最大 254.29。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="widths-pixels">
+      <xs:annotation><xs:documentation>总像素宽度，整数 1–1785。三种宽度属性任选一种。</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="\s*[0-9]+\s*(,\s*[0-9]+\s*)*"/></xs:restriction></xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="widths-raw" type="sw:Widths">
+      <xs:annotation><xs:documentation>原始 OOXML 宽度，大于 0 且不超过 255。保留旧版布局。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="show-grid-lines" type="xs:boolean"/>
+    <xs:attribute name="freeze-rows" type="sw:FreezeRows"/>
+    <xs:attribute name="freeze-cols" type="sw:FreezeCols"/>
+  </xs:complexType>
+  <xs:complexType name="Table">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="thead" type="sw:Section"/>
+      <xs:element name="tbody" type="sw:Section"/>
+      <xs:element name="tfoot" type="sw:Section"/>
+      <xs:element name="tr" type="sw:Row"/>
+    </xs:choice>
+    <xs:attributeGroup ref="sw:Visible"/>
+  </xs:complexType>
+  <xs:complexType name="Section">
+    <xs:sequence><xs:element name="tr" type="sw:Row" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+    <xs:attributeGroup ref="sw:Visible"/>
+  </xs:complexType>
+  <xs:complexType name="Row">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="th" type="sw:Cell"/>
+      <xs:element name="td" type="sw:Cell"/>
+    </xs:choice>
+    <xs:attributeGroup ref="sw:Visible"/>
+    <xs:attribute name="height" type="sw:Height"/>
+    <xs:attribute name="each" form="qualified" type="sw:Binding">
+      <xs:annotation><xs:documentation>逐条生成行，例如 order : orders。支持 Iterable 和数组。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="index" form="qualified" type="sw:Alias">
+      <xs:annotation><xs:documentation>循环状态别名，例如 loop，可访问 loop.number、loop.index、loop.first 和 loop.even。</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="Cell" mixed="true">
+    <xs:group ref="sw:Inline" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:attributeGroup ref="sw:Style"/>
+    <xs:attributeGroup ref="sw:Value"/>
+    <xs:attribute name="rowspan" type="sw:Rows"/>
+    <xs:attribute name="colspan" type="sw:Columns"/>
+  </xs:complexType>
+  <xs:complexType name="Text" mixed="true">
+    <xs:group ref="sw:Inline" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:attributeGroup ref="sw:Visible"/>
+    <xs:attributeGroup ref="sw:Value"/>
+    <xs:attribute name="span" type="sw:Columns"/>
+    <xs:attribute name="height" type="sw:Height"/>
+  </xs:complexType>
+  <xs:group name="Inline">
+    <xs:choice>
+      <xs:element name="span" type="sw:Branch">
+        <xs:annotation><xs:documentation>单元格内富文本片段，可嵌套，使用 class 设置字体、字号、颜色、粗体和斜体。</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="out" form="qualified">
+        <xs:complexType>
+          <xs:attributeGroup ref="sw:Style"/>
+          <xs:attribute name="value" type="sw:Expression" use="required"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="choose" form="qualified">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="when" form="qualified" type="sw:When" maxOccurs="unbounded"/>
+            <xs:element name="otherwise" form="qualified" type="sw:Branch" minOccurs="0"/>
+          </xs:sequence>
+          <xs:attributeGroup ref="sw:Style"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:choice>
+  </xs:group>
+  <xs:complexType name="Branch" mixed="true">
+    <xs:group ref="sw:Inline" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:attributeGroup ref="sw:Style"/>
+  </xs:complexType>
+  <xs:complexType name="When" mixed="true">
+    <xs:complexContent>
+      <xs:extension base="sw:Branch">
+        <xs:attribute name="test" type="sw:Expression" use="required"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+</xs:schema>

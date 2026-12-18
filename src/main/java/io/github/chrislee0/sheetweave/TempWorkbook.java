@@ -1,0 +1,89 @@
+package io.github.chrislee0.sheetweave;
+
+import java.io.*;
+import java.nio.file.*;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/** Completed compressed XLSX owned by the caller until close. */
+public final class TempWorkbook implements Closeable {
+    private static final Logger LOG = Logger.getLogger(TempWorkbook.class.getName());
+    private static final String PREFIX = "sheetweave-";
+    private static final String SUFFIX = ".xlsx.part";
+    private final Path path;
+    private boolean closed;
+
+    @FunctionalInterface
+    public interface Generator {
+        void generate(OutputStream output) throws IOException;
+    }
+
+    private TempWorkbook(Path path) { this.path = path; }
+
+    /** Use a private staging directory. A null directory selects the JVM default. */
+    public static TempWorkbook generate(Path directory, Generator generator) throws IOException {
+        Objects.requireNonNull(generator);
+        Path path = directory == null ? Files.createTempFile(PREFIX, SUFFIX)
+            : Files.createTempFile(Files.createDirectories(directory), PREFIX, SUFFIX);
+        TempWorkbook file = new TempWorkbook(path);
+        try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(path))) {
+            generator.generate(out);
+        } catch (IOException | RuntimeException | Error failure) {
+            try { file.close(); }
+            catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
+            if (failure instanceof UncheckedIOException) {
+                IOException cause = ((UncheckedIOException) failure).getCause();
+                for (Throwable t : failure.getSuppressed()) cause.addSuppressed(t);
+                throw cause;
+            }
+            throw failure;
+        }
+        return file;
+    }
+
+    private void checkOpen() {
+        if (closed) throw new IllegalStateException("Temporary workbook closed");
+    }
+
+    public long size() throws IOException {
+        checkOpen();
+        return Files.size(path);
+    }
+
+    /** Keep the destination open. Always close this handle even on transfer failure. */
+    public void writeTo(OutputStream destination) throws IOException {
+        checkOpen();
+        Files.copy(path, Objects.requireNonNull(destination));
+    }
+
+    private static boolean remove(Path file) throws IOException {
+        try { return Files.deleteIfExists(file); }
+        catch (IOException | SecurityException e) {
+            LOG.log(Level.WARNING, "Could not delete temporary workbook " + file, e);
+            throw e;
+        }
+    }
+
+    @Override public void close() throws IOException {
+        if (!closed) {
+            remove(path);
+            closed = true;
+        }
+    }
+
+    /** Startup recovery only. No process may be using this private directory during cleanup. */
+    public static int cleanupBefore(Path directory, Instant cutoff) throws IOException {
+        Objects.requireNonNull(cutoff);
+        int count = 0;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, PREFIX + "*" + SUFFIX)) {
+            for (Path file : files) {
+                if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                        && Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(cutoff)
+                        && remove(file)) count++;
+            }
+        }
+        return count;
+    }
+}
