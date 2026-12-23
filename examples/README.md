@@ -98,3 +98,15 @@ java -cp target/examples:target/classes LinkReport
 ```
 
 Open `target/links.xlsx` or `target/links.xlsb`. Orders includes calculated totals, native links in column E and default formula links in column F. Info shows internal navigation using rich text and formulas. External destinations are fictional examples.
+
+## Links from XML without link objects in the DTO
+
+[XmlLinkReport.java](XmlLinkReport.java) loads [links/Report.sw.xml](links/Report.sw.xml) from the classpath.
+
+```sh
+mkdir -p target/examples
+javac -encoding UTF-8 -cp target/classes -d target/examples examples/XmlLinkReport.java
+java -cp target/examples:target/classes:examples XmlLinkReport
+```
+
+Open `target/xml-links.xlsx` or `target/xml-links.xlsb`. Summary demonstrates fixed, bound and native rich links. Orders uses direct fields and a URL template with spaces and non-ASCII query values.

@@ -641,6 +641,36 @@ Details<Order> layout = Details.<Order>create()
 - `Cell.formula(expression)` accepts a trusted Excel expression with an optional leading equals sign. Use English names and comma separators. Never concatenate untrusted text into formulas. Ordinary strings stay literal. There is no calculation engine. Pass a number, boolean or string as the second argument for cached results. Without it XLSX omits the result and XLSB uses a numeric zero pending recalculation.
 - XLSX passes formula text through without checking Excel syntax. XLSB compiles a subset with local A1 references, ranges, numbers, quoted strings, booleans, arithmetic, comparisons, concatenation and COUNT, IF, SUM, AVERAGE, MIN, MAX, ABS, ROUND, AND, OR, NOT and HYPERLINK. Unsupported XLSB syntax raises an exception. Cross-sheet formula references are outside this subset. Internal link targets work in both formats.
 
+### XML links
+
+[XmlLinkReport.java](examples/XmlLinkReport.java) binds ordinary data to [Report.sw.xml](examples/links/Report.sw.xml). No Cell or link getter is required in the DTO.
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:sheet name="Summary">
+    <table>
+      <tr><th><a href="#Orders!A1">Orders</a></th></tr>
+      <tr sw:each="o : summary">
+        <td><a sw:href="o.url">View</a></td>
+        <td><a sw:href="o.url" sw:value="o.name"/></td>
+        <td><a sw:href="o.url" type="native">View <span class="bold">order</span></a></td>
+      </tr>
+    </table>
+  </sw:sheet>
+  <sw:sheet name="Orders">
+    <sw:details data="orders">
+      <sw:column header="Order" field="name" href="url" width="24"/>
+      <sw:column header="Tracking" field="name" width="24"
+                 href-template="https://example.org/orders/{id}?region={region}"/>
+    </sw:details>
+  </sw:sheet>
+</sw:workbook>
+```
+
+- Put one unprefixed `a` in a td, th or sw:text. It occupies the entire cell. Choose one destination. `href` is literal, `sw:href` reads a scoped path, and `href-template` substitutes paths such as `{o.id}`. Use label content or `sw:value`, never both.
+- In `sw:column`, `field` supplies the label and `href` reads the URL field relative to the record. Placeholders are record-relative too. Both support nested paths. Supply a raw value for each placeholder. SheetWeave percent-encodes each substitution as UTF-8, leaving URL delimiters in the template intact. Use `&amp;` between query parameters. A null substitution fails. Supply already valid URLs for direct href fields.
+- Both forms default to `type="formula"`. Only `type="native"` accepts rich text. A null or empty direct address leaves plain label text. An omitted or empty label uses the destination. Missing fields fail. The XSD validates elements, paths and link types. Compilation checks conflicting attributes and whole-cell placement.
+
 <a id="dropdowns"></a>
 
 ## Dropdown lists and error messages

@@ -400,4 +400,21 @@ public class XlsbWriterTest {
                 "HYPERLINK(\"https://example.org/\"&A1,\"Open\")","(3+4)*-2.5%","TRUE"))
             assertTrue(BinaryFormula.encode(new Formula(expression,null)).size()>0);
     }
+
+    @Test public void xmlLinksCompileToBinaryFormulasAndNativeRelationships() throws Exception {
+        String xml="<sw:workbook xmlns:sw='urn:sheetweave'><sw:sheet name='Test'>"
+            +"<table><tr><td><a sw:href='url'>Open</a></td></tr></table>"
+            +"<sw:details data='items'><sw:column header='Name' field='id' type='native' "
+            +"href-template='https://example.org/{id}'/></sw:details></sw:sheet></sw:workbook>";
+        byte[] file=SheetWeave.create().template(xml).format(ExcelFormat.XLSB)
+            .bind("url","https://example.org").bind("items",Collections.singletonList(
+                Collections.singletonMap("id","A/B"))).build();
+        Map<String,byte[]> parts=unzip(file);
+        ByteBuffer formula=one(parts.get(SHEET),8);
+        assertEquals("Open",text(formula,8));
+        assertEquals(359,formula.getShort(formula.limit()-6));
+        assertEquals(2,one(parts.get(SHEET),494).getInt());
+        assertTrue(new String(parts.get("xl/worksheets/_rels/sheet1.bin.rels"),StandardCharsets.UTF_8)
+            .contains("https://example.org/A%2FB"));
+    }
 }

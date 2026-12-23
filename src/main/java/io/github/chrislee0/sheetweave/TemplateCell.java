@@ -20,17 +20,22 @@ final class TemplateCell {
         width = ColumnWidths.header(cell);
         style = stylesheet.resolve(node);
         if (cell.hasAttribute("format")) style.put(Styles.FORMAT, cell.getAttribute("format"));
-        if (cell.hasAttributeNS(NS, "value")) {
+        Element anchor=(Element)cell.getElementsByTagName("a").item(0);
+        if (anchor!=null) value=TemplateLink.anchor(cell,anchor,node,stylesheet,style);
+        else if (cell.hasAttributeNS(NS, "value")) {
             if (!cell.getTextContent().trim().isEmpty() || cell.getElementsByTagName("*").getLength() != 0) {
                 value = model -> { throw new SheetWeaveException("sw:value cannot be combined with cell content"); };
             } else value = Expressions.value(cell.getAttributeNS(NS, "value"));
-        } else if (cell.getElementsByTagName("*").getLength() == 0) {
-            String literal = cell.getTextContent().trim();
-            value = model -> literal;
-        } else {
-            Inline content = inline(cell, node, stylesheet, style);
-            value = cell.getElementsByTagName("span").getLength() == 0 ? content::text : content::richText;
+        } else value=content(cell,node,stylesheet,style);
+    }
+
+    static Expressions.Value content(Element cell,StyleNode node,Stylesheet stylesheet,Map<String,String> style) {
+        if (cell.getElementsByTagName("*").getLength()==0) {
+            String literal=cell.getTextContent().trim();
+            return model -> literal;
         }
+        Inline content=inline(cell,node,stylesheet,style);
+        return cell.getElementsByTagName("span").getLength()==0 ? content::text : content::richText;
     }
 
     // The schema already enforces the numeric ranges of these attributes.

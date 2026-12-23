@@ -722,4 +722,83 @@ public class SheetWeaveTest {
             assertTrue(out.size()>0);
         }
     }
+
+    @Test public void anchorsSupportStaticDynamicAndRichLabels() throws Exception {
+        String xml=wrap("<table><tr><th><a href='#Report!A1'>Home</a></th></tr>"
+            +"<tr sw:each='r : rows'><td><a sw:href='r.url'>View</a></td>"
+            +"<td><a sw:href='r.url' sw:value='r.name'/></td>"
+            +"<td><a type='native' sw:href='r.url'>Go <span>now</span></a></td>"
+            +"<td><a href-template='https://example.org/{r.id}'><sw:out value='r.name'/></a></td>"
+            +"</tr></table>");
+        Map<String,String> row=new HashMap<>();
+        row.put("url","https://example.org/?a=1&b=2");
+        row.put("name","A\"B");
+        row.put("id","A/中 &+");
+        CompiledTemplate plan=SheetWeave.create().template(xml).compile();
+        for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            plan.render().mode(mode).bind("rows",Collections.singletonList(row)).writeTo(out);
+            String sheet=part(out.toByteArray(),"worksheets/sheet1.xml");
+            assertEquals(4,sheet.split("<f>HYPERLINK").length-1);
+            assertTrue(sheet.contains("#&apos;Report&apos;!A1"));
+            assertTrue(sheet.contains("A&quot;&quot;B"));
+            assertTrue(sheet.contains("A%2F%E4%B8%AD%20%26%2B"));
+            assertTrue(sheet.contains("<hyperlink ref='C2' r:id='rId1'"));
+            assertEquals(2,sheet.split("<r>").length-1);
+            assertTrue(part(out.toByteArray(),"worksheets/_rels/sheet1.xml.rels")
+                .contains("https://example.org/?a=1&amp;b=2"));
+        }
+    }
+
+    @Test public void detailLinksUseCurrentRecordAndNeverReadTwice() throws Exception {
+        CompiledTemplate plan=SheetWeave.create().template(wrap("<sw:details data='rows'>"
+            +"<sw:column header='Direct' href='meta.url' field='name'/>"
+            +"<sw:column header='Track' href-template='https://example.org/{meta.id}?k={name}' field='name'/>"
+            +"<sw:column header='Object' href='meta.url' type='native' field='name'/>"
+            +"</sw:details>")).compile();
+        for (String name:Arrays.asList("One","Two")) {
+            Map<String,Object> row=new HashMap<>();
+            Map<String,Object> meta=new HashMap<>();
+            meta.put("url","https://example.org/"+name);
+            meta.put("id",42);
+            row.put("name",name);
+            row.put("meta",meta);
+            Iterable<Map<String,Object>> rows=new Iterable<Map<String,Object>>() {
+                boolean consumed;
+                public Iterator<Map<String,Object>> iterator() {
+                    assertFalse(consumed);
+                    consumed=true;
+                    return Collections.singletonList(row).iterator();
+                }
+            };
+            String data=part(plan.render().bind("rows",rows).build(),"worksheets/sheet1.xml");
+            assertTrue(data.contains("https://example.org/42?k="+name));
+            assertTrue(data.contains("https://example.org/"+name));
+            assertTrue(data.contains("<hyperlink ref='C2'"));
+            assertEquals(2,data.split("<f>HYPERLINK").length-1);
+        }
+    }
+
+    @Test public void invalidLinkMarkupFailsAtCompileTime() {
+        for (String c:Arrays.asList("<a/>","<a href='https://example.org' sw:href='url'/>",
+                "<a href='https://example.org' type='other'/>","<a href='file:///a'/>",
+                "<a sw:href='url' sw:value='name'>Text</a>","prefix<a sw:href='url'/>",
+                "<a sw:href='url'/><a sw:href='url'/>","<a sw:href='url'><span>Text</span></a>",
+                "<a href-template='https://example.org/{bad'/>","<a sw:href='obj.class'/>")) {
+            String template=wrap("<table><tr><td>"+c+"</td></tr></table>");
+            assertThrows(c,SheetWeaveException.class,()->SheetWeave.create().template(template).compile());
+        }
+        for (String attrs:Arrays.asList("href='url' href-template='https://example.org/{id}'",
+                "href-template='https://example.org/{class}'","type='native'","href='a..b'")) {
+            String xml=wrap("<sw:details data='rows'><sw:column header='Link' field='name' "+attrs+"/></sw:details>");
+            assertThrows(attrs,SheetWeaveException.class,()->SheetWeave.create().template(xml).compile());
+        }
+    }
+
+    @Test public void emptyAddressLeavesPlainLabelAndNoLinks() throws Exception {
+        String xml=wrap("<sw:text><a sw:href='url'>No destination</a></sw:text>");
+        String sheet=part(SheetWeave.create().template(xml).bind("url",null).build(),"worksheets/sheet1.xml");
+        assertTrue(sheet.contains("No destination") && !sheet.contains("<f>") && !sheet.contains("<hyperlink"));
+        assertThrows(SheetWeaveException.class,()->SheetWeave.create().template(xml).bind("url","javascript:x").build());
+    }
 }

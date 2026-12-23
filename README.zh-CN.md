@@ -645,6 +645,36 @@ Details<Order> layout = Details.<Order>create()
 - `Cell.formula(expression)` 接收可信的 Excel 表达式，开头等号可省略。使用英文函数名和逗号分隔参数。不要拼接不可信文本。普通字符串始终按文本写入。库不执行公式计算，可通过第二个参数传入数字、布尔值或文本作为缓存结果。未传时 XLSX 省略结果，XLSB 用数值 0 占位并请求重算。
 - XLSX 原样写入公式文本，不校验 Excel 公式语法。XLSB 支持同表 A1 引用、范围、数字、字符串、布尔值、算术、比较、拼接，以及 COUNT、IF、SUM、AVERAGE、MIN、MAX、ABS、ROUND、AND、OR、NOT、HYPERLINK。超出子集的语法会报错，暂不支持跨表公式引用。两种格式均支持工作簿内的链接跳转。
 
+### XML 链接
+
+[XmlLinkReport.java](examples/XmlLinkReport.java) 将普通数据绑定到 [Report.sw.xml](examples/links/Report.sw.xml)。业务 DTO 只需提供原始字段，无需引用 Cell 或专门实现链接 getter。
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:sheet name="Summary">
+    <table>
+      <tr><th><a href="#Orders!A1">Orders</a></th></tr>
+      <tr sw:each="o : summary">
+        <td><a sw:href="o.url">View</a></td>
+        <td><a sw:href="o.url" sw:value="o.name"/></td>
+        <td><a sw:href="o.url" type="native">View <span class="bold">order</span></a></td>
+      </tr>
+    </table>
+  </sw:sheet>
+  <sw:sheet name="Orders">
+    <sw:details data="orders">
+      <sw:column header="Order" field="name" href="url" width="24"/>
+      <sw:column header="Tracking" field="name" width="24"
+                 href-template="https://example.org/orders/{id}?region={region}"/>
+    </sw:details>
+  </sw:sheet>
+</sw:workbook>
+```
+
+- 在 td、th 或 sw:text 内放一个不带前缀的 `a`，链接覆盖整个单元格。地址三选一。固定地址用 `href`，当前作用域字段用 `sw:href`，拼接用 `href-template` 和 `{o.id}` 等占位符。显示文字用标签内容或 `sw:value`，两者互斥。
+- 在 `sw:column` 中，`field` 是显示文字字段，`href` 是地址字段，均相对于当前记录。占位符也相对于当前记录，支持嵌套路径。占位符传原始值，库逐个按 UTF-8 百分号编码，模板内的 URL 分隔符保持不变。多个参数之间用 `&amp;`。占位符为 null 会报错。直接绑定完整地址时请提供合法 URL。
+- 两种写法均默认使用 `type="formula"`，富文本需显式指定 `type="native"`。直接绑定的地址为 null 或空字符串时只显示文字，文字为空时用地址作为标签。不存在的字段会报错。XSD 校验元素、路径和链接类型，模板编译时再检查属性互斥和整格约束。
+
 <a id="dropdowns"></a>
 
 ## 下拉框和错误消息

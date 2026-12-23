@@ -97,7 +97,7 @@ public final class Details<T> {
             Header header=width==0 ? Header.of(label) : Header.raw(label,width);
             Map<String,String> th=styles.resolve(new StyleNode("th","",c.getAttribute("header-class"),head));
             Map<String,String> td=styles.resolve(new StyleNode("td","",c.getAttribute("class"),body));
-            details.columns.add(new Column<>(header,Expressions.field(c.getAttribute("field")),th,td));
+            details.columns.add(new Column<>(header,TemplateLink.column(c),th,td));
             if (c.hasAttribute("dropdown"))
                 details.dropdowns.put(details.columns.size()-1,Expressions.value(c.getAttribute("dropdown")));
             if (c.hasAttribute("align")) details.align(c.getAttribute("align"));
