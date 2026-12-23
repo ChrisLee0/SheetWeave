@@ -1,6 +1,6 @@
 # Refactoring TODO
 
-Planning only — implementation pending. Breaking API changes are acceptable before release. Java 8 compatibility is required. Do not implement external Layout configuration, XML templates, SCSS, CSS selectors, or a replacement template language. Keep native document-format XML where required.
+Planning only — implementation pending. Breaking API changes are acceptable before release. Java 8 compatibility is required. Do not implement general-purpose external Layout configuration (the narrow INI column-profile feature below is the sole exception), XML templates, SCSS, CSS selectors, or a replacement template language. Keep native document-format XML where required.
 
 ## P0 — Baseline and API
 - [ ] Inventory all existing features and examples; capture a pre-refactor Git tag and functional/performance baselines before removing code.
@@ -37,7 +37,7 @@ Planning only — implementation pending. Breaking API changes are acceptable be
 - [ ] Review package structure, dependency scope, public API and Java 8 compilation; commit in independently testable stages.
 
 ## SheetWeave-specific requirements (P0)
-- [ ] Preserve Excel-specific grid model: workbook/sheet/row/cell plus table/dataTable. Provide convenient row(values) and explicit cell components, typed field extractors, stable field IDs and column settings close to field declarations; allow centralized Java keyed column widths and ranges to simplify 40+ column reports. No external Layout.
+- [ ] Preserve Excel-specific grid model: workbook/sheet/row/cell plus table/dataTable. Provide convenient row(values) and explicit cell components, typed field extractors, stable field IDs and column settings close to field declarations; allow centralized Java keyed column widths and ranges to simplify 40+ column reports. Support optional INI column defaults as specified below; no general-purpose external Layout.
 - [ ] Support fixed and bounded sampled auto column widths, default row heights, per-row height, wrap and clear unit semantics. Resolve overlapping table column width conflicts explicitly; do not claim independent widths on the same physical columns.
 - [ ] Preserve formulas, formula and object hyperlinks, merged regions and borders, validation (reuse identical options and hidden/veryHidden source sheets as applicable), conditional formatting, sheet visibility/active sheet, freeze panes and filters; inventory remaining existing features.
 - [ ] Lazy each/cursor/iterator and direct-write dataTable fast path: no full row/cell tree or collect(toList()). Bounded buffering for sampled widths; handle XML ordering with bounded memory or temporary storage. Preserve source ownership and single-pass behavior.
@@ -46,3 +46,55 @@ Planning only — implementation pending. Breaking API changes are acceptable be
 - [ ] Provide deployment example for managed executor or application task manager: close admission, cancel all active exports, optionally cancel JDBC statement/close owned cursor via supported hook, await deadline; no forced JVM shutdown by library. Verify a cancelled export does not affect unrelated exports.
 - [ ] Debug: column IDs, component ranges, width conflicts, row/cell/sheet counts and style statistics (no external layout export).
 - [ ] Benchmark 10k, 100k, 1M and multi-million rows across sheets with representative 40+ columns; test fixed and sampled widths, style reuse and cancellation. Validate with independent XLSX reader and Excel/LibreOffice where available.
+
+## P0 — External INI column defaults (ColumnProfile)
+
+- [ ] Support ordinary UTF-8 `.ini` files using standard INI-style sections, comments and `key=value` assignments so common editors can provide INI syntax highlighting and basic syntax checking. Do not invent a custom file extension or full styling language. Library validation must still check SheetWeave-specific values.
+- [ ] Support compact per-column comma-separated attributes: width, horizontal alignment, quoted Excel number format, wrap/nowrap, and optional explicit named attributes (e.g. width=35, align=left, format="0.00%"). Consider vertical alignment, hidden/visible, bold/explicit false, and bounded auto width as additional simple attributes; no arbitrary selectors, expressions or general-purpose style rules.
+- [ ] Use an INI global section (e.g. [global]) and optional sheet-specific sections (e.g. [Details]); also allow unsectioned global entries if supported by the documented parser. Support blank lines and full-line INI comments. Parse quoted values correctly, including commas and escaped quotes; define duplicate/unknown attribute and invalid width errors with file and line number. Use Excel-native number formats (e.g. hh:mm:ss.000 for milliseconds), not Java date patterns. A date format affects numeric Excel date cells, not strings.
+- [ ] Load multiple profiles in order, typically global.ini followed by report-local.ini. Later files override earlier files per explicitly specified property, not per whole rule. Within a file, sheet-specific rules override global rules. Missing properties never erase previously specified properties.
+- [ ] **INI has lowest configurable precedence.** Explicit Java settings always win for each property, including explicit false/reset and fixed/auto width choices. Apply INI only when Java has not explicitly set that property; then fall back to library defaults/automatic behavior as applicable. Distinguish unspecified from explicit values in Java builders and styles; do not let internally injected defaults accidentally suppress INI. Document precedence across Java style layers.
+- [ ] Match column headers by normalized full name: ignore case using Locale.ROOT and normalize whitespace (spaces, tabs, CR/LF and other supported whitespace). Default to collapsing runs of whitespace, including line breaks, to a single space and trimming; optionally support a mode removing all whitespace for matching headers such as OwnerName vs Owner Name. Do not use fuzzy matching. Detect normalization collisions and reject ambiguous rules rather than silently choosing a match. Preserve original header text for output. Optionally support exact stable field IDs (e.g. @ownerName) with documented precedence over header rules in the same scope.
+- [ ] Column widths and visibility apply to physical worksheet columns; alignment, wrap and number format apply to body cells by default, not header/title cells. Detect conflicting physical-column widths as in the Java layout API. Unmatched global entries are normal, not errors; optional diagnostics may list unmatched rules.
+- [ ] Resolve and merge profiles once before streaming table data; cache per-column resolved defaults and styles. Never parse or match header strings per cell. Loaded profiles are immutable, thread-safe and reusable across reports; caller controls reloading. No external Layout importer/exporter/editor or automatic file watcher.
+- [ ] Add tests for 40+ columns, reordered columns, multi-line headers, case/whitespace normalization, ambiguity, multi-file and sheet-scoped property merging, Java overrides including explicit false, quoted formats, unused entries, and bounded memory/performance on million-row exports. Update English/Chinese docs, examples and AI guidance.
+
+Illustrative global.ini:
+
+```ini
+[global]
+Owner Name = 35, left
+Created Date = 25, center, "dd-mmm-yyyy hh:mm:ss"
+Description = 60, left, wrap
+Risk Score = 12, right, "#,##0.00"
+```
+
+Illustrative report-local.ini:
+
+```ini
+[global]
+Owner Name = 40
+
+[Details]
+Description = 80
+```
+
+Illustrative API (final naming subject to API review):
+
+```java
+workbook(
+    sheet("Details",
+        dataTable(records,
+            field("Owner Name", Record::getOwnerName).width(45),
+            field("Created Date", Record::getCreatedDate)
+        )
+    )
+)
+.columnProfiles(
+    ColumnProfile.load("global.ini"),
+    ColumnProfile.load("report-local.ini")
+)
+.write(outputStream);
+```
+
+Owner Name resolves to width 45 (Java), left alignment (INI); without explicit Java width it resolves to 40 (local INI). Created Date inherits global INI defaults. A displayed header containing a newline between Owner and Name matches Owner Name without changing its displayed text.
