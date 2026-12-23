@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sw:workbook xmlns:sw="urn:sheetweave" xmlns:ui="urn:components">
+  <sw:sheet name="Summary" show-grid-lines="false">
+    <ui:Summary title="Vulnerability SLA Summary" departments="{departments}" total="{total}"/>
+  </sw:sheet>
+  <sw:sheet name="Details" show-grid-lines="false" freeze-rows="1" freeze-cols="2">
+    <ui:Details records="{records}"/>
+  </sw:sheet>
+</sw:workbook>

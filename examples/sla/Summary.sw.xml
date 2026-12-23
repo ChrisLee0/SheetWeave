@@ -1,0 +1,34 @@
+<sw:component xmlns:sw="urn:sheetweave">
+  <sw:props>
+    <sw:prop name="title" required="true"/>
+    <sw:prop name="departments" type="Iterable" required="true"/>
+    <sw:prop name="total" type="Object" required="true"/>
+  </sw:props>
+  <table>
+    <thead>
+      <tr height="30">
+        <th class="title" rowspan="2" colspan="3" sw:value="title"/>
+      </tr>
+      <tr height="30"/>
+      <tr height="26">
+        <th width="36">L2Dept</th>
+        <th width="19">In SLA</th>
+        <th width="19">Out SLA</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr sw:each="dept : departments" height="24">
+        <td sw:value="dept.name"/>
+        <td class="center" format="#,##0" sw:value="dept.inSla"/>
+        <td class="center" format="#,##0" sw:value="dept.outSla"/>
+      </tr>
+    </tbody>
+    <tfoot>
+      <tr height="28">
+        <td>Total</td>
+        <td class="center" format="#,##0" sw:value="total.inSla"/>
+        <td class="center" format="#,##0" sw:value="total.outSla"/>
+      </tr>
+    </tfoot>
+  </table>
+</sw:component>

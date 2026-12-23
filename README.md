@@ -38,7 +38,7 @@ After installing locally, add this dependency to your application's `pom.xml`. O
 </dependency>
 ```
 
-Run the five standalone examples from the repository root. On Windows, use `;` instead of `:` between Java classpath entries.
+Run the six standalone examples from the repository root. On Windows, use `;` instead of `:` between Java classpath entries.
 
 ```bash
 mkdir -p target/examples
@@ -49,6 +49,7 @@ java -cp target/examples:target/classes FormatReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
+java -cp target/examples:target/classes:examples SlaReport XLSX
 ```
 
 | Program | Output | Features |
@@ -58,6 +59,7 @@ java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
 | [FormatReport.java](examples/FormatReport.java) | `target/formats.xlsx` | Decimals, dates, millisecond timestamps |
 | [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` or `target/large.xlsb` | 1,000,001 records split across two sheets |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` and `comparison.xlsb` | [Parallel tables](examples/components/Report.sw.xml), component schema and unequal inputs |
+| [SlaReport.java](examples/SlaReport.java) | `SLA-Report.xlsx` / `SLA-Report.xlsb` | [Two sheets](examples/sla/Report.sw.xml), merged title, department totals and 18 striped detail columns |
 
 <a id="components"></a>
 

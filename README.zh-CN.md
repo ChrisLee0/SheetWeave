@@ -38,7 +38,7 @@ mvn install
 </dependency>
 ```
 
-仓库附带五个独立程序。从仓库根目录运行，生成的文件在 `target/` 下。Windows 请把 Java 类路径中的分隔符 `:` 改为 `;`。
+仓库附带六个独立程序。从仓库根目录运行，生成的文件在 `target/` 下。Windows 请把 Java 类路径中的分隔符 `:` 改为 `;`。
 
 ```bash
 mkdir -p target/examples
@@ -49,6 +49,7 @@ java -cp target/examples:target/classes FormatReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
+java -cp target/examples:target/classes:examples SlaReport XLSX
 ```
 
 | 源码 | 输出文件 | 重点 |
@@ -58,6 +59,7 @@ java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
 | [FormatReport.java](examples/FormatReport.java) | `formats.xlsx` | 数字、日期时间、毫秒 |
 | [StreamingReport.java](examples/StreamingReport.java) | `large.xlsx` 或 `large.xlsb` | 1,000,001 条明细，手动换表 |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` 和 `comparison.xlsb` | [并排报表](examples/components/Report.sw.xml)、组件 XSD、不同长度的数据源 |
+| [SlaReport.java](examples/SlaReport.java) | `SLA-Report.xlsx` / `SLA-Report.xlsb` | [双表模板](examples/sla/Report.sw.xml)、跨行标题、部门汇总与 18 列交替底色明细 |
 
 <a id="components"></a>
 
