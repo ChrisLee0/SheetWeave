@@ -37,10 +37,10 @@ final class RowFlow {
 
         void fit(int end) { check(end<=columns,"Content exceeds lane columns"); }
 
-        void write(Line line, int col, TemplateCell cell, int span, Map<String,Object> values) {
+        void write(Line line, int col, TemplateCell cell, int span, Map<String,Object> values, Map<String,String> style) {
             fit(col+span);
             check(line.row<=TableLayout.MAX_ROWS-cell.rows,"Cell exceeds Excel limits");
-            sheet.cell(line.row,offset+col,cell.value.get(values),cell.style,cell.rows,span);
+            sheet.cell(line.row,offset+col,cell.value.get(values),style,cell.rows,span);
         }
     }
 

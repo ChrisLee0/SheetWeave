@@ -188,4 +188,101 @@ public class ComponentsTest {
         String s=sheet(template.render().bind("width",3).bind("name","report"));
         assertTrue(s.contains("A1:C1") && s.contains(">report<"));
     }
+
+    @Test public void combinedColumnsKeepValuesWidthsAndStylesTogether() throws Exception {
+        String body="<sw:details data='rows' header-height='25' row-height='19' "
+            +"odd-background='navy' even-background='white' odd-color='white' even-color='black'>"
+            +"<sw:column header='Due' field='due' width='12' align='center' format='dd/mm/yyyy'/>"
+            +"<sw:column header='Name' field='owner.name' width-pixels='84' class='name' header-class='label'/>"
+            +"<sw:column header='Count' field='count' width-raw='14'/>"
+            +"</sw:details>";
+        Map<String,Object> item=new HashMap<>();
+        item.put("owner",Collections.singletonMap("name","Lin"));
+        item.put("due",java.time.LocalDate.of(1900,3,1));
+        item.put("count",17);
+        CompiledTemplate report=SheetWeave.create().template(xml(body))
+            .stylesheet("thead th.label {color: red;} tbody td.name {font-style: italic;}").compile();
+        byte[] file=report.render().bind("rows",Arrays.asList(item,item,item)).build();
+        String s=part(file,"sheet1.xml"), styles=part(file,"styles.xml");
+        for (String token:Arrays.asList("width='12.7109375'","width='12.0'","width='14.0'",
+                "ht='25'","ht='19'",">Due<",">Name<",">Count<","<v>61</v>",">Lin<","<v>17</v>"))
+            assertTrue(s,s.contains(token));
+        for (String token:Arrays.asList("FF000080","FFFFFFFF","FFFF0000","FF000000",
+                "horizontal='center'","dd/mm/yyyy","<i/>")) assertTrue(styles,styles.contains(token));
+        assertEquals(style(s,"A2"),style(s,"A4"));
+        assertNotEquals(style(s,"A2"),style(s,"A3"));
+        String empty=sheet(report.render().bind("rows",new Object[0]));
+        assertTrue(empty.contains(">Name<"));
+        assertFalse(empty.contains("r='A2'"));
+    }
+
+    private static String style(String sheet,String ref) {
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("r='"+ref+"' s='([0-9]+)'").matcher(sheet);
+        assertTrue(sheet,m.find());
+        return m.group(1);
+    }
+
+    @Test public void stripesFollowOnlyVisibleBodyRows() throws Exception {
+        String body="<table odd-background='#ABDDEF' even-color='navy'>"
+            +"<thead><tr><th>Title</th></tr></thead>"
+            +"<tbody><tr sw:each='n : nums' sw:if='n > 0'><td sw:value='n'/></tr>"
+            +"<tr><td>end</td></tr></tbody><tfoot><tr><td>Total</td></tr></tfoot></table>";
+        String s=sheet(SheetWeave.create().template(xml(body)).bind("nums",new int[]{1,0,2}));
+        assertEquals("0",style(s,"A1"));
+        assertEquals(style(s,"A2"),style(s,"A4"));
+        assertNotEquals(style(s,"A2"),style(s,"A3"));
+        assertEquals("0",style(s,"A5"));
+    }
+
+    public static final class Person {
+        public String getName() { return "Kim"; }
+    }
+
+    @Test public void detailsStreamBeansInLanesWithBoundedStyleCount() throws Exception {
+        String block="<sw:details data='rows' odd-background='aliceblue' even-background='white'>"
+            +"<sw:column field='name' header='Person'/></sw:details>";
+        CompiledTemplate plan=SheetWeave.create().template(xml(pair("<sw:text>Left</sw:text>",block))).compile();
+        for (ExcelFormat format: ExcelFormat.values()) {
+            AtomicInteger opened=new AtomicInteger();
+            Iterable<Person> data=()->{
+                assertEquals(1,opened.incrementAndGet());
+                return Collections.nCopies(5000,new Person()).iterator();
+            };
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            plan.render().mode(SheetWeave.Mode.STREAMING).format(format).bind("rows",data).writeTo(bytes);
+            assertEquals(1,opened.get());
+            if (format==ExcelFormat.XLSX) {
+                assertTrue(part(bytes.toByteArray(),"sheet1.xml").contains("r='D5001'"));
+                assertTrue(part(bytes.toByteArray(),"styles.xml").contains("<cellXfs count='3'>"));
+            }
+        }
+    }
+
+    @Test public void columnsRejectBadDefinitionsBeforeCursorOpens() {
+        for (String attrs:Arrays.asList("header='x'","header='x' field='class.name'",
+                "header='x' field='x' width='12' width-raw='11'","header='x' field='x' align='top'")) {
+            try {
+                SheetWeave.create().template(xml("<sw:details data='rows'><sw:column "+attrs+"/></sw:details>")).compile();
+                fail(attrs);
+            } catch (SheetWeaveException expected) { assertNotNull(expected.getMessage()); }
+        }
+        fails(()->SheetWeave.create().template(xml("<table odd-background='invalid'/>")).compile(),"Expected");
+    }
+
+    @Test public void typedJavaColumnsUseGettersAndSnapshotStyles() throws Exception {
+        Details<Person> columns=Details.<Person>create().column("Owner",18,Person::getName)
+            .column(Header.pixels("Length",84),p->p.getName().length()).center().format("000")
+            .backgrounds("aliceblue","white").foregrounds("black","navy");
+        RowBlock block=columns.rows(Arrays.asList(new Person(),new Person()));
+        columns.format("00000").column("Unused",20,Person::getName);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try (WorkbookWriter book=new XlsxWriter(bytes)) {
+            book.sheet("Typed").blocks(block);
+        }
+        String s=part(bytes.toByteArray(),"sheet1.xml");
+        assertTrue(s.contains(">Owner<") && s.contains(">Kim<") && s.contains("<v>3</v>"));
+        assertFalse(s.contains("Unused"));
+        assertNotEquals(style(s,"B2"),style(s,"B3"));
+        assertTrue(part(bytes.toByteArray(),"styles.xml").contains("formatCode='000'"));
+    }
 }

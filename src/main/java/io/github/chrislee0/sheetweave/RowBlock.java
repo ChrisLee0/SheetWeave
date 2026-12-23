@@ -7,7 +7,7 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 public final class RowBlock {
     private final RowFlow.Plan plan;
 
-    private RowBlock(RowFlow.Plan plan) { this.plan=plan; }
+    RowBlock(RowFlow.Plan plan) { this.plan=plan; }
 
     public static RowBlock row(Object... cells) {
         return rows(Collections.singletonList(cells.clone()));
