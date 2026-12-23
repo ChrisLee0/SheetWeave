@@ -67,3 +67,16 @@ java -Xmx32m -cp target/examples:target/classes:examples DeliveryReport XLSB 100
 ```
 
 The example supports up to 1,048,575 detail rows plus its header. Partition larger exports before rendering.
+
+## Encrypted delivery with protected, filterable cells
+
+Provide two different passwords in the environment variables `SHEETWEAVE_OPEN` and `SHEETWEAVE_EDIT`. Use disposable values for testing. From the project root after Maven verification, run
+
+```sh
+mkdir -p target/examples
+javac -encoding UTF-8 -cp target/classes -d target/examples examples/ProtectedReport.java
+java -cp target/examples:target/classes ProtectedReport XLSX
+java -cp target/examples:target/classes ProtectedReport XLSB
+```
+
+Open `target/protected.xlsx` or `target/protected.xlsb` with the first password. Filter Warehouse to North to see two orders. Editing a locked cell requires unprotecting the sheet with the second password.

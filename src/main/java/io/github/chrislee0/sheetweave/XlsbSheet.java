@@ -42,6 +42,13 @@ final class XlsbSheet extends SheetData {
         out.empty(0x91); // BrtBeginSheetData
     }
 
+    // MS-XLSB BrtSheetProtection flags allow actions when set, unlike SpreadsheetML.
+    private Biff12 permissions(Biff12 body) {
+        body.u32(1); // locked
+        for (int i=0; i<10; i++) body.u32(0); // objects through delete rows
+        return body.u32(1).u32(0).u32(filter == null ? 0 : 1).u32(0).u32(1);
+    }
+
     private Biff12 cellHeader(int type, int length, int col, int id) {
         // Each BrtColSpan must describe a single occupied block of 1024 columns.
         if (spans==0 || last[spans-1]/1024!=col/1024) first[spans++]=col;
@@ -117,6 +124,21 @@ final class XlsbSheet extends SheetData {
             if (deferred!=null) deferred.replay(book.zip);
         }
         out.empty(0x92); // BrtEndSheetData
+        if (protectedSheet) {
+            if (protection != null) {
+                Biff12 iso = permissions(new Biff12().u32(OfficePassword.SPINS));
+                for (byte[] value : new byte[][] {protection.hash, protection.salt}) {
+                    iso.u32(value.length);
+                    for (byte b : value) iso.u8(b);
+                }
+                out.record(678, iso.string("SHA-512")); // BrtSheetProtectionIso
+            }
+            out.record(535, permissions(new Biff12().u16(0))); // BrtSheetProtection
+        }
+        if (filter != null) {
+            out.header(161,16).range(filter.top,filter.bottom,filter.left,filter.right);
+            out.empty(162);
+        }
         if (mergeCount>0) {
             out.count(0xb1,mergeCount);
             out.flush(book.zip);

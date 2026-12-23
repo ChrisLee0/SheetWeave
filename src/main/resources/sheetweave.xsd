@@ -173,6 +173,17 @@
       <xs:annotation><xs:documentation>原始 OOXML 宽度，大于 0 且不超过 255。保留旧版布局。</xs:documentation></xs:annotation>
     </xs:attribute>
     <xs:attribute name="show-grid-lines" type="xs:boolean"/>
+    <xs:attribute name="protect" type="xs:boolean"/>
+    <xs:attribute name="protect-with" type="xs:NCName">
+      <xs:annotation><xs:documentation>Name of a bound sheet password. Never put the password in the template.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="auto-filter">
+      <xs:annotation><xs:documentation>Use true for the written range or specify a rectangle including headers.</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:union memberTypes="sw:Range"><xs:simpleType><xs:restriction base="xs:string">
+        <xs:enumeration value="true"/>
+      </xs:restriction></xs:simpleType></xs:union></xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="filter-header" type="xs:positiveInteger"/>
     <xs:attribute name="freeze-rows" type="sw:FreezeRows"/>
     <xs:attribute name="freeze-cols" type="sw:FreezeCols"/>
   </xs:complexType>

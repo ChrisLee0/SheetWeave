@@ -8,8 +8,17 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
 /** Shared normalization before format-specific serialization. */
 abstract class SheetData implements AutoCloseable {
-    WorkbookWriter.Range declared;
+    WorkbookWriter.Range declared, filter;
+    boolean filterEnabled, protectedSheet;
+    int header = -1;
+    OfficePassword protection;
     int top = Integer.MAX_VALUE, left = Integer.MAX_VALUE, bottom, right;
+
+    static String ref(int row, int col) {
+        String letters = "";
+        for (int n=col+1; n>0; n=(n-1)/26) letters = (char)('A'+(n-1)%26)+letters;
+        return letters+(row+1);
+    }
 
     final void include(int row, int col) {
         top = Math.min(top, row);
@@ -19,6 +28,11 @@ abstract class SheetData implements AutoCloseable {
     }
 
     final void validateRange() {
+        if (filterEnabled && filter == null && top != Integer.MAX_VALUE) {
+            int first = header < 0 ? top : header;
+            check(first >= top && first <= bottom, "Filter header outside written rows");
+            filter = WorkbookWriter.Range.parse(ref(first,left)+":"+ref(bottom,right));
+        }
         if (top==Integer.MAX_VALUE) top=left=0;
         check(declared==null || (declared.top==top && declared.left==left
             && declared.bottom==bottom && declared.right==right), "Declared used range differs from written cells");

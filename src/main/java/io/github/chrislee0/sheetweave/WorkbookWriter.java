@@ -182,6 +182,39 @@ public abstract class WorkbookWriter implements Closeable {
         }
         public Sheet hideGridLines() { return showGridLines(false); }
 
+        /** Prevent accidental edits. Existing filters stay usable. */
+        public Sheet protect() {
+            active();
+            data.protectedSheet = true;
+            return this;
+        }
+
+        public Sheet protect(String password) {
+            active();
+            data.protection = new OfficePassword(password, false);
+            return protect();
+        }
+
+        /** Use the first populated row as the header, through the last written cell. */
+        public Sheet autoFilter() { return filter(null, -1); }
+
+        /** One-based header row, with the last row determined when the sheet finishes. */
+        public Sheet autoFilter(int headerRow) {
+            check(headerRow >= 1 && headerRow <= MAX_ROWS, "Invalid filter header row");
+            return filter(null, headerRow - 1);
+        }
+
+        public Sheet autoFilter(String range) { return filter(Range.parse(range), -1); }
+
+        private Sheet filter(Range range, int header) {
+            active();
+            check(!data.filterEnabled, "Only one AutoFilter is allowed per sheet");
+            data.filterEnabled = true;
+            data.filter = range;
+            data.header = header;
+            return this;
+        }
+
         private static final String FULL_SHEET = "A1:XFD1048576";
 
         /** Suppress all background error checks on this sheet without changing cell values. */

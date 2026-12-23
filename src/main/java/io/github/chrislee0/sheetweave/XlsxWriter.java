@@ -72,12 +72,6 @@ public final class XlsxWriter extends WorkbookWriter {
         emit("</cellXfs><cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles></styleSheet>");
     }
 
-    private static String ref(int row, int col) {
-        String letters = "";
-        for (int n=col+1; n>0; n=(n-1)/26) letters = (char)('A'+(n-1)%26)+letters;
-        return letters+(row+1);
-    }
-
     @Override SheetData sheetData() {
         emit("<worksheet xmlns='"+MAIN+"'>");
         return new XmlSheet(styles);
@@ -126,6 +120,15 @@ public final class XlsxWriter extends WorkbookWriter {
 
         @Override void finish(int mergeCount, Map<String,Range> ignored) {
             emit("</sheetData>");
+            if (protectedSheet) {
+                emit("<sheetProtection sheet='1' objects='1' scenarios='1' autoFilter='"
+                    +(filter == null ? "1" : "0")+"'");
+                if (protection != null) emit(" algorithmName='SHA-512' spinCount='"+OfficePassword.SPINS
+                    +"' saltValue='"+OfficePassword.base64(protection.salt)
+                    +"' hashValue='"+OfficePassword.base64(protection.hash)+"'");
+                emit("/>");
+            }
+            if (filter != null) emit("<autoFilter ref='"+filter.address+"'/>");
             if (mergeCount>0) emit("<mergeCells count='"+mergeCount+"'>"+merges+"</mergeCells>");
             if (!ignored.isEmpty()) {
                 emit("<ignoredErrors>");

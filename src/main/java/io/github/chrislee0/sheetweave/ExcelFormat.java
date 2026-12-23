@@ -1,6 +1,7 @@
 package io.github.chrislee0.sheetweave;
 
-import java.io.OutputStream;
+import java.io.*;
+import java.util.Objects;
 import java.nio.file.Path;
 
 /** Output encoding is independent of how the finished bytes are delivered. */
@@ -17,6 +18,27 @@ public enum ExcelFormat {
 
     public String extension() { return extension; }
     public String contentType() { return contentType; }
+
+    @FunctionalInterface
+    public interface Report {
+        void write(WorkbookWriter workbook) throws IOException;
+    }
+
+    public void writeEncrypted(OutputStream output, String password, Report report) throws IOException {
+        writeEncrypted(output,password,null,report);
+    }
+
+    /** Spool encrypted segments only. The caller owns output. */
+    public void writeEncrypted(OutputStream output, String password, Path directory, Report report)
+            throws IOException {
+        Objects.requireNonNull(output);
+        Objects.requireNonNull(report);
+        try {
+            AgileEncryption.write(output,password,this,directory,false,sink -> {
+                try (WorkbookWriter book=writer(sink)) { report.write(book); }
+            });
+        } catch (UncheckedIOException e) { throw e.getCause(); }
+    }
 
     public WorkbookWriter writer(OutputStream output) {
         return writer(output, SheetWeave.Mode.STREAMING, null);

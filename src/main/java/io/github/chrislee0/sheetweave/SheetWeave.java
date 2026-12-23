@@ -82,6 +82,14 @@ public final class SheetWeave {
     public SheetWeave format(ExcelFormat value) { format = Objects.requireNonNull(value); return this; }
 
     private Path tempDirectory;
+    private String openPassword;
+
+    /** Office Agile file-open encryption. Supply at render time, never in template XML. */
+    public SheetWeave encrypt(String password) {
+        OfficePassword.validate(password);
+        openPassword=password;
+        return this;
+    }
 
     /** Optional staging directory. Defaults to the JVM temporary directory. */
     public SheetWeave tempDirectory(Path directory) {
@@ -165,6 +173,12 @@ public final class SheetWeave {
 
     private void render(OutputStream output, Mode delivery) throws IOException {
         CompiledTemplate plan = compile();
+        if (openPassword==null) renderPackage(plan,output,delivery);
+        else AgileEncryption.write(output,openPassword,format,tempDirectory,delivery==Mode.MEMORY,
+            sink -> renderPackage(plan,sink,delivery==Mode.MEMORY ? Mode.MEMORY : Mode.STREAMING));
+    }
+
+    private void renderPackage(CompiledTemplate plan,OutputStream output,Mode delivery) throws IOException {
         try (WorkbookWriter workbook = format.writer(output, delivery, tempDirectory)) {
             properties.forEach(workbook::property);
             plan.renderer.render(workbook, model);

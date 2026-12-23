@@ -8,6 +8,7 @@ Generate Excel `.xlsx` and `.xlsb` reports in Java 8 with no runtime dependencie
 
 | Task | Guide |
 |---|---|
+| Encrypt files, protect sheets and filter rows | [Protection](#protection) |
 | Define headers and fields together, alternate row colors | [Details](#details) |
 | Compose reports and stream side by side | [Components](#components) |
 | Write binary Excel files or stream to HTTP | [XLSB](#xlsb) |
@@ -184,7 +185,7 @@ To select a format at runtime, use `try (WorkbookWriter book = format.writer(out
 
 **Choosing a delivery mode**
 
-- `STREAMING` and `new XlsbWriter(output)` consume the source once and send compressed chunks without temporary files. The ZIP is complete when the writer closes. File sizes depend on the data.
+- `STREAMING` and `new XlsbWriter(output)` consume the source once and send compressed chunks without temporary files when unencrypted. The ZIP is complete when the writer closes. File sizes depend on the data.
 - Some readers, including Calamine, require worksheet dimensions up front. Large direct streams omit the optional `BrtWsDim` when the bounds are unknown. If known, call `sheet.usedRange("A1:B1001")` before any rows or use `<sw:sheet name="Orders" used-range="A1:B1001">`. Include headers, merged spans and footers. A mismatch fails at sheet completion.
 - For unknown bounds and readers requiring dimensions, use `TEMP_FILE`, `stage()`, or for small reports, `MEMORY` or `build()`. The template writer buffers compressed rows to determine exact bounds in one pass over the input. Large staged sheets can use one additional compressed row file in the same directory. Cleanup runs on success and failure.
 - Ordinary strings are inline. XLSB keeps distinct rich text and font combinations in a shared string table. For millions of unique rich strings, prefer XLSX or use cell styles for uniform text. XLSB font names and format codes are limited to 31 and 255 UTF-16 units respectively. Raw column widths round up to the nearest 1/256.
@@ -615,6 +616,45 @@ For selective checks, supply both range and type before switching sheets. Repeat
 
 These flags control Excel indicators only. They do not fix data or suppress Java exceptions. Formula creation and structured Excel tables are unsupported.
 
+<a id="protection"></a>
+
+## File encryption, worksheet protection and AutoFilter
+
+Use separate passwords. File encryption requires a password to open the workbook. Sheet protection prevents accidental editing and provides no confidentiality. Keep secrets outside source files, XML and logs. Use a trusted template because it can read bound values. See [ProtectedReport.java](examples/ProtectedReport.java).
+
+```java
+ExcelFormat.XLSX.writeEncrypted(out, openPassword, tempDir, book -> {
+    WorkbookWriter.Sheet sheet = book.sheet("Orders")
+        .freezeTopRow().protect(editPassword).autoFilter();
+    sheet.row("Order ID", "Warehouse");
+    sheet.row("ORD-001", "North");
+    sheet.row("ORD-002", "South");
+});
+```
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:sheet name="Orders" protect-with="editKey" auto-filter="true">
+    <sw:details data="orders">
+      <sw:column header="Order ID" field="id" width="20"/>
+      <sw:column header="Warehouse" field="warehouse" width="24"/>
+    </sw:details>
+  </sw:sheet>
+</sw:workbook>
+```
+
+```java
+plan.render().format(ExcelFormat.XLSB).encrypt(openPassword)
+    .mode(SheetWeave.Mode.STREAMING).tempDirectory(tempDir)
+    .bind("editKey", editPassword).bind("orders", orders).writeTo(out);
+```
+
+- Both formats support all three options independently. For plain output, call `book.sheet("Orders").protect(editPassword).autoFilter()` on a normal writer. For protection without a password use `protect()` or `protect="true"`. Pass passwords at render time, using 1–255 UTF-16 units. The optional directory is a Java `Path`. The callback leaves the destination open.
+- The filter and protection can be declared in either order before leaving the sheet. A protected sheet permits changing the existing filter criteria. Excel disallows adding or removing the filter itself while protected. Sorting stays restricted.
+- `autoFilter()` or `auto-filter="true"` covers the written rectangle starting at the first populated row. Empty sheets skip the automatic range. Use `autoFilter(3)` or `filter-header="3"` for a title above the header. These include the final row. To exclude totals or adjacent tables use `autoFilter("A3:D100")` or `auto-filter="A3:D100"`. One filter per sheet.
+- Encryption uses Office Agile AES-256 and HMAC-SHA512 via JCE. Use a JRE with AES-256 enabled. CFB v3 limits the complete encrypted file to less than 2 GiB. Failures never fall back to plain output.
+- **Encrypted output overrides direct delivery.** The source is read once. The length and integrity tag must be known before sending the file. Memory mode holds ciphertext in memory. Encrypted streaming and the Java callback use a temporary ciphertext file. Use a private directory. Cleanup runs on success and failure. Staging also stores the final encrypted file. Close a returned stage handle. Large encrypted XLSB exports outside memory mode use the streaming writer, so declare the exact used range if your reader needs dimensions.
+
 <a id="output"></a>
 
 ## 8. Output modes and temporary files
@@ -624,7 +664,7 @@ These flags control Excel indicators only. They do not fix data or suppress Java
 | Mode | First destination write | Resources and use |
 |---|---|---|
 | `MEMORY` (default) | After generation | Compressed bytes and possible copies on heap. Suitable for small attachments |
-| `STREAMING` | During generation, subject to buffering | No engine temp files. Suitable for direct file or HTTP output |
+| `STREAMING` | During generation, subject to buffering | No engine temp files unless encrypted. Suitable for direct file or HTTP output |
 | `TEMP_FILE` | After successful staging | Disk space for the compressed file and possible XLSB row staging. Generation failures leave the destination untouched |
 
 Use these alternatives independently. Obtain a fresh one-pass source for each export.

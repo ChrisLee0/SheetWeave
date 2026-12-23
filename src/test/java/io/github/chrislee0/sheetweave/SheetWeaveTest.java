@@ -539,4 +539,38 @@ public class SheetWeaveTest {
         }
         assertTrue(part(out.toByteArray(), "worksheets/sheet1.xml").contains(">next<"));
     }
+
+    @Test public void protectedFilterTracksFinalRowsAndExcludesTitles() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (WorkbookWriter book=ExcelFormat.XLSX.writer(out)) {
+            book.sheet("Orders").protect("edit-secret").autoFilter(2)
+                .title("Orders",2).row("ID","Name").row(1,"Lamp").row(2,"Desk");
+            book.sheet("Fixed").autoFilter("A1:B2").protect().row("Item","Price").row("Desk",2).row("Total",2);
+            book.sheet("Blank").autoFilter();
+        }
+        String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+        assertTrue(xml.contains("algorithmName='SHA-512'") && !xml.contains("edit-secret"));
+        assertTrue(xml.contains("autoFilter='0'"));
+        assertTrue(xml.indexOf("</sheetData>") < xml.indexOf("<sheetProtection "));
+        assertTrue(xml.indexOf("<sheetProtection ") < xml.indexOf("<autoFilter ref='A2:B4'/>"));
+        assertTrue(xml.indexOf("<autoFilter ") < xml.indexOf("<mergeCells "));
+        String fixed=part(out.toByteArray(),"worksheets/sheet2.xml");
+        assertTrue(fixed.contains("autoFilter='0'") && fixed.contains("<autoFilter ref='A1:B2'/>"));
+        assertFalse(fixed.contains("hashValue"));
+        assertFalse(part(out.toByteArray(),"worksheets/sheet3.xml").contains("<autoFilter "));
+    }
+
+    @Test public void templateProtectionUsesRuntimePassword() throws Exception {
+        String template=wrap("<sw:text>Header</sw:text>").replace("name='Report'",
+            "name='Report' auto-filter='true' protect-with='editKey'");
+        fails(template,"password binding");
+        fails(template.replace("auto-filter", "filter-header='1' auto-filter"),"filter header");
+        CompiledTemplate plan=SheetWeave.create().template(template).compile();
+        for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            plan.render().bind("editKey","example").mode(mode).writeTo(out);
+            String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+            assertTrue(xml.contains("hashValue=") && xml.contains("<autoFilter ref='A1:A1'/>"));
+        }
+    }
 }

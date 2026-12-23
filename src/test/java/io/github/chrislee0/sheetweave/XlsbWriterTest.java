@@ -305,4 +305,26 @@ public class XlsbWriterTest {
         }
         fail("accepted incorrect bounds");
     }
+
+    @Test public void lockedBinarySheetAllowsFiltering() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (WorkbookWriter book=ExcelFormat.XLSB.writer(out)) {
+            book.sheet("Data").autoFilter().row("ID","Amount").row(1,2).protect("edit");
+        }
+        byte[] sheet=unzip(out.toByteArray()).get(SHEET);
+        ByteBuffer iso=one(sheet,678), legacy=one(sheet,535);
+        assertEquals(100000,iso.getInt());
+        assertEquals(0,legacy.getShort());
+        for (int i=0;i<16;i++) {
+            int allow=(i==0 || i==11 || i==13 || i==15) ? 1 : 0;
+            assertEquals(allow,iso.getInt());
+            assertEquals(allow,legacy.getInt());
+        }
+        assertEquals(64,iso.getInt());
+        assertEquals(16,iso.getInt(136));
+        assertEquals("SHA-512",text(iso,156));
+        ByteBuffer filter=one(sheet,161);
+        for (int value:new int[]{0,1,0,1}) assertEquals(value,filter.getInt());
+        assertEquals(0,one(sheet,162).remaining());
+    }
 }

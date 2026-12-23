@@ -24,6 +24,14 @@ final class TemplateRenderer {
                 continue;
             }
             String range=element.getAttribute("used-range");
+            String protect=element.getAttribute("protect").trim();
+            String passwordKey=element.getAttribute("protect-with").trim();
+            check(!element.hasAttribute("protect-with") || !passwordKey.isEmpty(), "Missing protection binding");
+            check(passwordKey.isEmpty() || protect.isEmpty(), "Choose protect or protect-with");
+            String filter=element.getAttribute("auto-filter").trim();
+            int header=integer(element,"filter-header",0);
+            check(header<=TableLayout.MAX_ROWS && (header==0 || filter.isEmpty()), "Invalid filter header");
+            if (!filter.isEmpty() && !"true".equals(filter)) WorkbookWriter.Range.parse(filter);
             String grid=element.getAttribute("show-grid-lines").trim();
             double[] widths=ColumnWidths.read(element,"widths");
             int x=integer(element,"freeze-cols",0), y=integer(element,"freeze-rows",0);
@@ -31,6 +39,14 @@ final class TemplateRenderer {
             actions.add((book,scope) -> {
                 WorkbookWriter.Sheet sheet=book.sheet(name).freeze(x,y);
                 if (!range.isEmpty()) sheet.usedRange(range);
+                if (!passwordKey.isEmpty()) {
+                    Object password=scope.values.get(passwordKey);
+                    check(password instanceof String, "Expected a string protection password binding");
+                    sheet.protect((String)password);
+                } else if ("true".equals(protect) || "1".equals(protect)) sheet.protect();
+                if (header>0) sheet.autoFilter(header);
+                else if ("true".equals(filter)) sheet.autoFilter();
+                else if (!filter.isEmpty()) sheet.autoFilter(filter);
                 if ("false".equals(grid) || "0".equals(grid)) sheet.hideGridLines();
                 if (widths.length>0) sheet.widthRaw(widths);
                 Cursor cursor=plan.open(scope,new Lane(sheet,0,TableLayout.MAX_COLUMNS));

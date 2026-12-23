@@ -8,6 +8,7 @@
 
 | 我想做什么 | 从这里开始 |
 |---|---|
+| 打开密码、工作表锁定与筛选 | [保护与筛选](#protection) |
 | 一次声明表头与字段、隔行配色 | [明细表](#details) |
 | 纵向组合、横向协同、组件参数与插槽 | [组件](#components) |
 | 生成二进制 Excel 或直接下载 | [XLSB](#xlsb) |
@@ -184,7 +185,7 @@ try (XlsbWriter book = new XlsbWriter(output)) {
 
 **如何选择输出模式**
 
-- 只遍历一次，边生成边发送时，用 `STREAMING` 或 `new XlsbWriter(output)`。按批压缩写出，不创建临时文件。关闭工作簿后 ZIP 才完整。文件大小取决于数据分布。
+- 只遍历一次，边生成边发送时，用 `STREAMING` 或 `new XlsbWriter(output)`。未加密时按批压缩写出，不创建临时文件。关闭工作簿后 ZIP 才完整。文件大小取决于数据分布。
 - 某些读取器（例如 Calamine）要求工作表开头提供数据范围。大表直接输出时，未知范围会省略可选的 `BrtWsDim`。已知时，在写行前调用 `sheet.usedRange("A1:B1001")`，或者设置 `<sw:sheet name="Orders" used-range="A1:B1001">`。范围包含表头、合并区域及表尾，必须和最终写出的区域一致。范围不匹配会在结束工作表时报错。
 - 行数未知且下游要求数据范围时，用 `TEMP_FILE`、`stage()` 或小文件的 `MEMORY`、`build()`。模板写入器会暂存压缩后的行并自动计算范围，数据源仍只读一遍。大表的 `TEMP_FILE` 在同一临时目录额外使用至多一份当前工作表的压缩行文件，结束或失败时尝试删除。
 - 普通文本随行写出。XLSB 的富文本用共享字符串表保存，每种不同的文本与字体组合占用内存。百万行都含不同富文本时，优先选择 XLSX，或把统一样式移到单元格上。XLSB 字体名最长 31 个 UTF-16 代码单元，格式码最长 255 个，原始列宽向上取整到 1/256。
@@ -619,6 +620,45 @@ Java 可以连续追加，如 `sheet.width(12).widthPixels(100).widthRaw(12)` �
 
 这些枚举只写入忽略规则。当前公开 API 没有提供公式或 Excel 结构化表的创建功能。
 
+<a id="protection"></a>
+
+## 文件加密、工作表锁定与自动筛选
+
+打开密码用于保护文件内容。工作表保护用于避免误改，不能保密。两者请使用不同密码，不要把密码写进源码、模板或日志。模板可访问绑定变量，请只使用可信模板。完整示例见 [ProtectedReport.java](examples/ProtectedReport.java)。
+
+```java
+ExcelFormat.XLSX.writeEncrypted(out, openPassword, tempDir, book -> {
+    WorkbookWriter.Sheet sheet = book.sheet("Orders")
+        .freezeTopRow().protect(editPassword).autoFilter();
+    sheet.row("Order ID", "Warehouse");
+    sheet.row("ORD-001", "North");
+    sheet.row("ORD-002", "South");
+});
+```
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:sheet name="Orders" protect-with="editKey" auto-filter="true">
+    <sw:details data="orders">
+      <sw:column header="Order ID" field="id" width="20"/>
+      <sw:column header="Warehouse" field="warehouse" width="24"/>
+    </sw:details>
+  </sw:sheet>
+</sw:workbook>
+```
+
+```java
+plan.render().format(ExcelFormat.XLSB).encrypt(openPassword)
+    .mode(SheetWeave.Mode.STREAMING).tempDirectory(tempDir)
+    .bind("editKey", editPassword).bind("orders", orders).writeTo(out);
+```
+
+- 两种格式都能独立使用这三项功能。无需文件加密时用普通 writer 调用 `book.sheet("Orders").protect(editPassword).autoFilter()`。无密码保护可用 `protect()` 或 `protect="true"`。密码在渲染时传入，长度为 1 至 255 个 UTF-16 代码单元。可选的 tempDir 是 Path，回调结束后输出流仍由调用者管理。
+- 切换工作表之前，保护和筛选的设置顺序不限。受保护时允许用户更改已有的筛选条件。Excel 不允许在保护期间新增或移除筛选区域，排序仍受限。
+- `autoFilter()` 或 `auto-filter="true"` 根据实际写入区域确定范围，首个有内容的行作为表头，空表跳过自动筛选。表头在第三行时使用 `autoFilter(3)` 或 `filter-header="3"`，范围延伸到最后一行。排除合计行或旁边的表时用 `autoFilter("A3:D100")` 或 `auto-filter="A3:D100"`。每张表限一个筛选区域。
+- 文件加密使用 JDK 自带的 JCE，采用 Office Agile AES-256 和 HMAC-SHA512。运行环境须启用 AES-256。CFB v3 要求整个加密文件小于 2 GiB。加密失败直接报错，不回退到明文。
+- **加密会改变输出时机。** 数据源只遍历一次，必须先确定长度和完整性校验值才能发送文件。内存模式在内存保留密文。加密流式模式与 Java 回调会暂存密文，请使用私有临时目录，成功和失败时均尝试清理。落盘模式还需存储最终加密文件，调用方须关闭 stage 返回的句柄。非内存模式下，加密 XLSB 使用流式写入器，大表若要求维度信息请声明准确的 used-range。
+
 <a id="output"></a>
 
 ## 8. 输出模式与临时文件
@@ -628,7 +668,7 @@ Java 可以连续追加，如 `sheet.width(12).widthPixels(100).widthRaw(12)` �
 | 模式 | 首次写入目标 | 额外资源 | 适用情况 |
 |---|---|---|---|
 | `MEMORY`，默认 | 整份文件生成后 | 堆内保存压缩文件，转字节时可能有副本 | 小报表、邮件附件 |
-| `STREAMING` | 生成中，受压缩和缓冲影响 | 无引擎临时文件 | 大报表直接写文件或 HTTP 响应 |
+| `STREAMING` | 生成中，受压缩和缓冲影响 | 未加密时无引擎临时文件 | 大报表直接写文件或 HTTP 响应 |
 | `TEMP_FILE` | 临时工作簿完成后 | 压缩文件及可能的 XLSB 行暂存文件 | 生成失败时不向目标交付数据 |
 
 下面三种写法各自独立。若数据源只能遍历一次，每次导出都要重新取得数据源。
