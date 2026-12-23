@@ -50,23 +50,23 @@ java -cp target/examples:target/classes FormatReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
-java -cp target/examples:target/classes:examples SlaReport XLSX
+java -cp target/examples:target/classes:examples DeliveryReport XLSX
 ```
 
 | 源码 | 输出文件 | 重点 |
 |---|---|---|
-| [SalesReport.java](examples/SalesReport.java) | `sales.xlsx` | [销售模板](src/test/resources/sales.sw.xml)、[样式表](src/test/resources/sales.scss)、合并表头 |
+| [SalesReport.java](examples/SalesReport.java) | `sales.xlsx` | [销售模板](examples/sales/sales.sw.xml)、[样式表](examples/sales/sales.scss)、合并表头 |
 | [RichReport.java](examples/RichReport.java) | `rich.xlsx` | 富文本、文档属性、忽略错误 |
 | [FormatReport.java](examples/FormatReport.java) | `formats.xlsx` | 数字、日期时间、毫秒 |
 | [StreamingReport.java](examples/StreamingReport.java) | `large.xlsx` 或 `large.xlsb` | 1,000,001 条明细，手动换表 |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` 和 `comparison.xlsb` | [并排报表](examples/components/Report.sw.xml)、组件 XSD、不同长度的数据源 |
-| [SlaReport.java](examples/SlaReport.java) | `SLA-Report.xlsx` / `SLA-Report.xlsb` | [双表模板](examples/sla/Report.sw.xml)、跨行标题、部门汇总与 18 列交替底色明细 |
+| [DeliveryReport.java](examples/DeliveryReport.java) | `Delivery-Report.xlsx` / `Delivery-Report.xlsb` | [双表模板](examples/delivery/Report.sw.xml)、跨行标题、仓库汇总与 18 列交替底色明细 |
 
 <a id="details"></a>
 
 ## 明细表与隔行配色
 
-在工作表、组件或分栏里放入 `sw:details`。每列的标题、字段、宽度和格式只写一次。调换列的顺序时只需移动对应的 `sw:column`。完整示例见 [18 列明细](examples/sla/Details.sw.xml) 和 [Java 数据源](examples/SlaReport.java)。
+在工作表、组件或分栏里放入 `sw:details`。每列的标题、字段、宽度和格式只写一次。调换列的顺序时只需移动对应的 `sw:column`。完整示例见 [18 列明细](examples/delivery/Details.sw.xml) 和 [Java 数据源](examples/DeliveryReport.java)。
 
 ```xml
 <sw:details data="records" header-height="28" row-height="22"
@@ -539,7 +539,7 @@ sheet.row(
 ## 7. 工作表设置与文档属性
 
 ```java
-book.property("Department", "Finance");
+book.property("Warehouse", "Finance");
 XlsxWriter.Sheet sheet = book.sheet("明细")
     .width(16, 24, 18)
     .freeze(1, 2)

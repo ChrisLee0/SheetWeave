@@ -50,23 +50,23 @@ java -cp target/examples:target/classes FormatReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
-java -cp target/examples:target/classes:examples SlaReport XLSX
+java -cp target/examples:target/classes:examples DeliveryReport XLSX
 ```
 
 | Program | Output | Features |
 |---|---|---|
-| [SalesReport.java](examples/SalesReport.java) | `target/sales.xlsx` | [Template](src/test/resources/sales.sw.xml), [stylesheet](src/test/resources/sales.scss), merged headers |
+| [SalesReport.java](examples/SalesReport.java) | `target/sales.xlsx` | [Template](examples/sales/sales.sw.xml), [stylesheet](examples/sales/sales.scss), merged headers |
 | [RichReport.java](examples/RichReport.java) | `target/rich.xlsx` | Text runs, custom properties, error checks |
 | [FormatReport.java](examples/FormatReport.java) | `target/formats.xlsx` | Decimals, dates, millisecond timestamps |
 | [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` or `target/large.xlsb` | 1,000,001 records split across two sheets |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` and `comparison.xlsb` | [Parallel tables](examples/components/Report.sw.xml), component schema and unequal inputs |
-| [SlaReport.java](examples/SlaReport.java) | `SLA-Report.xlsx` / `SLA-Report.xlsb` | [Two sheets](examples/sla/Report.sw.xml), merged title, department totals and 18 striped detail columns |
+| [DeliveryReport.java](examples/DeliveryReport.java) | `Delivery-Report.xlsx` / `Delivery-Report.xlsb` | [Two sheets](examples/delivery/Report.sw.xml), merged title, warehouse totals and 18 striped detail columns |
 
 <a id="details"></a>
 
 ## Detail tables and alternating colors
 
-Place `sw:details` inside a sheet, component or lane. Move a single `sw:column` to reorder the header, field, width and format together. See the [18-column layout](examples/sla/Details.sw.xml) and [Java source](examples/SlaReport.java).
+Place `sw:details` inside a sheet, component or lane. Move a single `sw:column` to reorder the header, field, width and format together. See the [18-column layout](examples/delivery/Details.sw.xml) and [Java source](examples/DeliveryReport.java).
 
 ```xml
 <sw:details data="records" header-height="28" row-height="22"
@@ -536,7 +536,7 @@ sheet.row(
 ## 7. Sheet settings and document properties
 
 ```java
-book.property("Department", "Finance");
+book.property("Warehouse", "Finance");
 XlsxWriter.Sheet sheet = book.sheet("Details")
     .width(16, 24, 18)
     .freeze(1, 2)
