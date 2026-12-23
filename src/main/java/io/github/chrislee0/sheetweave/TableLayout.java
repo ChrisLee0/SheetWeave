@@ -7,7 +7,7 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 final class TableLayout {
     static final int MAX_COLUMNS = 16384;
     static final int MAX_ROWS = 1048576;
-    private final int[] reservedUntil = new int[MAX_COLUMNS];
+    private int[] reservedUntil = new int[8];
     private int row, column, end;
 
     void reset(int firstRow) {
@@ -22,12 +22,14 @@ final class TableLayout {
     }
 
     int place(TemplateCell cell) {
-        while (column < MAX_COLUMNS && reservedUntil[column] > row) column++;
+        while (column < reservedUntil.length && reservedUntil[column] > row) column++;
         int start = column;
         int right = start + cell.columns;
         int bottom = row + cell.rows;
         check(right <= MAX_COLUMNS && bottom <= MAX_ROWS, "Cell exceeds Excel limits");
         check((long) cell.rows * cell.columns <= 1000000, "Merged area exceeds safety limit of 1000000 cells");
+        if (right > reservedUntil.length)
+            reservedUntil = Arrays.copyOf(reservedUntil, Math.min(MAX_COLUMNS, Math.max(right, reservedUntil.length*2)));
         while (column < right) {
             check(reservedUntil[column] <= row, "Overlapping rowspan/colspan");
             reservedUntil[column++] = bottom;

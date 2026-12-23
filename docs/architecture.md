@@ -16,6 +16,12 @@ The Java row API and the XML template API both write through `WorkbookWriter.She
 4. `Expressions` parses property paths and comparisons once per use in the template. A Java `ClassValue` holds getter metadata per actual bean class. The cache contains neither DTO instances nor getter results. Map keys are checked separately so a null leaf stays distinct from a missing key.
 5. Each loop has a private binding scope. The renderer overwrites the item and index entries as it advances. Object and primitive arrays are traversed without a full copy. An Iterable is opened once per loop. Do not bind the same one-shot cursor to multiple loops.
 
+## Compiled components
+
+`Components` reads prop metadata using the hardened parser, generates a component namespace schema and validates full definitions against both schemas. `TemplateRenderer` compiles each registered component once, rejecting cycles. A call evaluates bindings in its caller and builds a private prop scope. A slot re-enters the caller's scope. Each component resolves its own stylesheet.
+
+`RowFlow.Plan` opens a fresh cursor per invocation. Preparation registers column widths before output. Java factories and table iterators open lazily. A sequence advances through one block at a time. A horizontal cursor asks each active lane for one output row from left to right, removes exhausted lanes, and returns the maximum requested height. `TablePlan` owns immutable instructions and creates independent placement and loop state for each invocation. Trailing rowspans keep their lane active. Java `RowBlock` uses the same scheduler. No rows are collected to measure component height.
+
 ## Grid and row lifetime
 
 A sheet has one column grid. `ColumnWidths` converts raw units, display characters and pixels. `TableLayout` stores the exclusive end row of each occupied column. Both header width discovery and actual placement call the same span and overlap checks. Width discovery stops at the last static width declaration and never advances a cursor.
@@ -42,4 +48,4 @@ Run `mvn clean verify` and the [examples](../examples/README.md). Regression tes
 
 ## Future work
 
-Potential extensions include named themes, conditional class binding, layout diagnostics, side-by-side regions, automatic sheet rotation, grouping, formulas, print settings and images. See the [README](../README.md) for current limits.
+Potential extensions include named themes, conditional class binding, layout diagnostics, automatic sheet rotation, grouping, formulas, print settings and images. See the [README](../README.md) for current limits.

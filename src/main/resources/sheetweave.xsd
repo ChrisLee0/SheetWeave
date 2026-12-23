@@ -65,8 +65,9 @@
       <xs:pattern value="[A-Za-z]{1,3}[1-9][0-9]{0,6}(:[A-Za-z]{1,3}[1-9][0-9]{0,6})?"/>
     </xs:restriction>
   </xs:simpleType>
-  <xs:complexType name="Sheet">
-    <xs:choice minOccurs="0" maxOccurs="unbounded">
+  <xs:attribute name="if" type="sw:Expression"/>
+  <xs:group name="Block">
+    <xs:choice>
       <xs:element name="text" form="qualified" type="sw:Text">
         <xs:annotation><xs:documentation>独占一行的标题或说明。span 指定横向合并列数。</xs:documentation></xs:annotation>
       </xs:element>
@@ -77,6 +78,62 @@
           <xs:attribute name="rows" type="sw:Rows"/>
         </xs:complexType>
       </xs:element>
+      <xs:element name="table" type="sw:Table"/>
+      <xs:element name="horizontal" form="qualified">
+        <xs:annotation><xs:documentation>同行输出各分栏，按最长分栏确定高度。gap 为间隔列数。</xs:documentation></xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="lane" form="qualified" minOccurs="1" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:group ref="sw:Block" minOccurs="0" maxOccurs="unbounded"/>
+                <xs:attribute name="columns" type="sw:Columns" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+          <xs:attribute name="gap" type="xs:nonNegativeInteger" default="0"/>
+          <xs:attribute ref="sw:if"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="slot" form="qualified">
+        <xs:complexType><xs:attribute name="name" type="sw:Alias"/></xs:complexType>
+      </xs:element>
+      <xs:any namespace="urn:components" processContents="strict"/>
+    </xs:choice>
+  </xs:group>
+  <xs:element name="fill">
+    <xs:complexType>
+      <xs:group ref="sw:Block" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:attribute name="name" type="sw:Alias" use="required"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="component">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="props" form="qualified" minOccurs="0">
+          <xs:complexType><xs:sequence>
+            <xs:element name="prop" form="qualified" minOccurs="0" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:attribute name="name" type="sw:Alias" use="required"/>
+                <xs:attribute name="type" default="String">
+                  <xs:simpleType><xs:restriction base="xs:string">
+                    <xs:enumeration value="String"/><xs:enumeration value="Integer"/>
+                    <xs:enumeration value="Boolean"/><xs:enumeration value="LocalDate"/>
+                    <xs:enumeration value="Iterable"/><xs:enumeration value="Object"/>
+                  </xs:restriction></xs:simpleType>
+                </xs:attribute>
+                <xs:attribute name="required" type="xs:boolean"/>
+                <xs:attribute name="default" type="xs:string"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+        <xs:group ref="sw:Block" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+  <xs:complexType name="Sheet">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:group ref="sw:Block"/>
       <xs:element name="ignore-error" form="qualified">
         <xs:annotation><xs:documentation>忽略指定单元格或矩形区域的检查提示，例如 A2:A1048576。不会修改数据。</xs:documentation></xs:annotation>
         <xs:complexType>
@@ -96,7 +153,6 @@
           </xs:attribute>
         </xs:complexType>
       </xs:element>
-      <xs:element name="table" type="sw:Table"/>
     </xs:choice>
     <xs:attributeGroup ref="sw:Style"/>
     <xs:attribute name="name" type="sw:SheetName" use="required"/>
@@ -165,6 +221,7 @@
     <xs:attributeGroup ref="sw:Visible"/>
     <xs:attributeGroup ref="sw:Value"/>
     <xs:attribute name="span" type="sw:Columns"/>
+    <xs:attribute name="span" form="qualified" type="sw:Expression"/>
     <xs:attribute name="height" type="sw:Height"/>
   </xs:complexType>
   <xs:group name="Inline">

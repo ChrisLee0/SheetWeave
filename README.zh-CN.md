@@ -8,6 +8,7 @@
 
 | 我想做什么 | 从这里开始 |
 |---|---|
+| 纵向组合、横向协同、组件参数与插槽 | [组件](#components) |
 | 生成二进制 Excel 或直接下载 | [XLSB](#xlsb) |
 | 几行代码导出列表、多张工作表 | [Java 快速开始](#java-start) |
 | 固定表头、动态明细、条件文本、合并和表尾 | [完整模板示例](#template) |
@@ -37,7 +38,7 @@ mvn install
 </dependency>
 ```
 
-仓库附带四个独立程序。从仓库根目录运行，生成的文件在 `target/` 下。Windows 请把 Java 类路径中的分隔符 `:` 改为 `;`。
+仓库附带五个独立程序。从仓库根目录运行，生成的文件在 `target/` 下。Windows 请把 Java 类路径中的分隔符 `:` 改为 `;`。
 
 ```bash
 mkdir -p target/examples
@@ -47,6 +48,7 @@ java -cp target/examples:target/classes RichReport
 java -cp target/examples:target/classes FormatReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
+java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
 ```
 
 | 源码 | 输出文件 | 重点 |
@@ -55,6 +57,59 @@ java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 | [RichReport.java](examples/RichReport.java) | `rich.xlsx` | 富文本、文档属性、忽略错误 |
 | [FormatReport.java](examples/FormatReport.java) | `formats.xlsx` | 数字、日期时间、毫秒 |
 | [StreamingReport.java](examples/StreamingReport.java) | `large.xlsx` 或 `large.xlsb` | 1,000,001 条明细，手动换表 |
+| [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` 和 `comparison.xlsb` | [并排报表](examples/components/Report.sw.xml)、组件 XSD、不同长度的数据源 |
+
+<a id="components"></a>
+
+## 组件与横向布局
+
+同一工作表中的块默认从上到下排列。把并排的块放进 `sw:horizontal`，用 `sw:lane` 分配列。下面的模板让左侧使用 A、B 列，C 列留空，右侧使用 D、E 列。表尾紧跟较高的一侧。
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave" xmlns:ui="urn:components">
+  <sw:sheet name="Compare">
+    <sw:text span="5">Comparison</sw:text>
+    <sw:horizontal gap="1">
+      <sw:lane columns="2"><ui:List label="Current" data="{left}"/></sw:lane>
+      <sw:lane columns="2"><ui:List label="Previous" data="{right}"/></sw:lane>
+    </sw:horizontal>
+    <sw:text>End</sw:text>
+  </sw:sheet>
+</sw:workbook>
+```
+
+把上面的模板保存为类路径中的 `compare.sw.xml`，并把 [List.sw.xml](examples/components/List.sw.xml) 和 [List.scss](examples/components/List.scss) 放在类路径的 `components/` 下。两个数据源可以是不同长度的数组或 `Iterable`。
+
+```java
+SheetWeave builder = SheetWeave.create()
+    .componentResource("List", "components/List.sw.xml", "components/List.scss")
+    .templateResource("compare.sw.xml");
+CompiledTemplate report = builder.compile();
+
+report.render().mode(SheetWeave.Mode.STREAMING).format(ExcelFormat.XLSB)
+    .bind("left", leftCursor).bind("right", rightCursor).writeTo(output);
+```
+
+- **复用**　`compile()` 校验 XML、解析组件依赖、预编译表达式与样式，不读取游标。可以并发复用同一个编译结果。每次 `render()` 返回新的构建器，重新设置绑定、格式、模式和文档属性。回调必须支持并发复用。没有外部组件的模板也可直接调用 `SheetWeave.compile("report.sw.xml")`。
+- **参数**　用 `.component("List", xml, scss)` 注册字符串模板。组件根元素为 `sw:component`。在 `sw:props` 下用 `<sw:prop name="label" type="String" required="true"/>` 声明参数。支持 String、Integer、Boolean、LocalDate、Iterable、Object。可选参数可以设置 `default`。普通属性传字面量，`{path}` 传动态值，动态类型在渲染时校验。标题可用 `sw:span="columns"` 指定动态跨度。
+- **作用域**　组件内部使用参数及 `context.name` 访问根绑定。组件样式独立。参考 [Section.sw.xml](examples/components/Section.sw.xml) 和 [Report.sw.xml](examples/components/Report.sw.xml)。直接子块填入 `<sw:slot/>`，`<sw:fill name="footer">` 填入同名插槽。插槽沿用调用方变量与样式。组件可以嵌套，重复插槽、未知参数和循环引用会报错。
+- **布局**　`columns` 是占用的物理列数，`gap` 是间隔列数，默认 0。分栏内可继续纵向或横向组合。同行采用最大行高，跨行合并计入高度。超出分栏会报错，列宽仍由整张工作表共享。每个分栏每轮最多生成一行，过滤可能消耗多条源记录。短分栏结束后保留空白。不要在两个分栏重复绑定同一个一次性游标。由调用方关闭游标，并确认 JDBC 驱动允许两个结果集同时读取，必要时使用独立连接。
+- **IDE**　运行示例会把 `builder.componentSchema()` 和基础 XSD 保存到 `target/schema/`。模板用 `xsi:schemaLocation` 引用两个文件。注册内容改变后重新生成。运行时直接使用注册表生成校验规则，无需联网。
+- **Java 组件**　用 `.component("Footer", (data, context) -> Collections.singletonList(new Object[]{"Source", data}).iterator())` 注册惰性行迭代器，模板中用 `<ui:Footer data="{source}"/>`。每次调用返回独立迭代器。单元格可以传 `Cell`、`RichText` 或普通值。
+
+### 纯 Java 组合
+
+已有的 `WorkbookWriter.Sheet` 可以直接追加多个块。`leftRows` 和 `rightRows` 的类型是 `Iterable<Object[]>`。
+
+```java
+sheet.blocks(
+    RowBlock.row("Comparison"),
+    RowBlock.horizontal(1,
+        RowBlock.lane(2, RowBlock.rows(leftRows)),
+        RowBlock.lane(2, RowBlock.rows(rightRows))),
+    RowBlock.row("End")
+);
+```
 
 <a id="xlsb"></a>
 

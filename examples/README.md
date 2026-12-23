@@ -22,3 +22,14 @@ java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 ```
 
 Compare `target/large.xlsx` and `target/large.xlsb`. Each contains 1,000,001 data rows across two sheets. The first page ends with ID 999999. The second page includes ID 1000000 and the total.
+
+## Component composition
+
+Compile `examples/ComponentReport.java` as above. Include the examples directory for XML and SCSS resources.
+
+```sh
+javac -encoding UTF-8 -cp target/classes -d target/examples examples/ComponentReport.java
+java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
+```
+
+Omit the count for a twelve-row preview. Both formats use one compiled template and fresh inputs. Inspect `target/comparison.xlsx`, `target/comparison.xlsb` and the generated editor schemas under `target/schema/`.

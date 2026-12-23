@@ -1,0 +1,9 @@
+<sw:component xmlns:sw="urn:sheetweave">
+  <sw:props>
+    <sw:prop name="title" required="true"/>
+    <sw:prop name="columns" type="Integer" default="5"/>
+  </sw:props>
+  <sw:text sw:span="columns" sw:value="title" height="26"/>
+  <sw:slot/>
+  <sw:slot name="footer"/>
+</sw:component>

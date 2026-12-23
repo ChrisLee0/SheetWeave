@@ -1,199 +1,193 @@
 package io.github.chrislee0.sheetweave;
 
-import java.lang.reflect.Array;
 import java.util.*;
-import java.util.function.Predicate;
+import java.util.function.*;
+import javax.xml.validation.Schema;
 import org.w3c.dom.*;
-import static io.github.chrislee0.sheetweave.TemplateCell.integer;
-import static io.github.chrislee0.sheetweave.TemplateCell.NS;
+import static io.github.chrislee0.sheetweave.RowFlow.*;
+import static io.github.chrislee0.sheetweave.TemplateCell.*;
 import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
-/** Prepare each sheet's static layout before consuming its data sources. */
+/** Compile DOM nodes into immutable operations. No DOM or bound data is needed at execution time. */
 final class TemplateRenderer {
-    private final WorkbookWriter workbook;
-    private final Stylesheet stylesheet;
-    private final Map<String, Object> model;
-    private final TableLayout layout = new TableLayout();
-    private WorkbookWriter.Sheet sheet;
-    private int rowIndex;
+    private final List<BiConsumer<WorkbookWriter,Scope>> actions=new ArrayList<>();
 
-    TemplateRenderer(WorkbookWriter workbook, Stylesheet stylesheet, Map<String, Object> model) {
-        this.workbook = workbook;
-        this.stylesheet = stylesheet;
-        this.model = model;
-    }
-
-    void render(Element root) {
-        StyleNode rootStyle = StyleNode.from(root, null);
+    TemplateRenderer(Element root, Stylesheet styles, Components components, Schema grammar) {
+        check(NS.equals(root.getNamespaceURI()) && "workbook".equals(root.getLocalName()),"Expected sw:workbook");
+        Compiler compiler=new Compiler(components,grammar);
+        StyleNode parent=StyleNode.from(root,null);
         for (Element element : children(root)) {
+            String name=element.getAttribute("name");
             if ("property".equals(element.getLocalName())) {
-                workbook.property(element.getAttribute("name"), element.getAttribute("value"));
-            } else {
-                renderSheet(element, StyleNode.from(element, rootStyle));
+                String value=element.getAttribute("value");
+                actions.add((book,scope) -> book.property(name,value));
+                continue;
             }
-        }
-    }
-
-    private void renderSheet(Element element, StyleNode parent) {
-        sheet = workbook.sheet(element.getAttribute("name"));
-        if (element.hasAttribute("used-range")) sheet.usedRange(element.getAttribute("used-range"));
-        rowIndex = 0;
-        String grid = element.getAttribute("show-grid-lines").trim();
-        if ("false".equals(grid) || "0".equals(grid)) sheet.hideGridLines();
-        ColumnWidths.configure(element, sheet);
-        sheet.freeze(integer(element, "freeze-cols", 0), integer(element, "freeze-rows", 0));
-
-        // Both encodings require all column widths before the first row, even when a title precedes a table.
-        List<Runnable> blocks = new ArrayList<>();
-        for (Element block : children(element)) {
-            if (!visible(block)) continue;
-            switch (block.getLocalName()) {
-                case "ignore-error":
-                    sheet.ignoreErrors(block.getAttribute("range"), IgnoredError.parse(block.getAttribute("type")));
-                    break;
-                case "spacer":
-                    int count = integer(block, "rows", 1);
-                    blocks.add(() -> rowIndex += count);
-                    break;
-                case "text":
-                    TemplateCell text = new TemplateCell(block, parent, stylesheet);
-                    int height = integer(block, "height", 0);
-                    blocks.add(() -> {
-                        write(text, 0, model);
-                        endRow(height);
-                    });
-                    break;
-                case "table":
-                    List<Row> rows = new ArrayList<>();
-                    collectRows(block, parent, rows);
-                    prepareWidths(rows);
-                    blocks.add(() -> renderTable(rows));
-                    break;
-                default: throw new SheetWeaveException("Unsupported sheet child " + block.getLocalName());
-            }
-        }
-        for (Runnable block : blocks) {
-            block.run();
-            check(rowIndex <= TableLayout.MAX_ROWS, "Excel row limit exceeded");
-        }
-    }
-
-    private boolean visible(Element element) {
-        return !element.hasAttributeNS(NS, "if") || Expressions.condition(element.getAttributeNS(NS, "if")).test(model);
-    }
-
-    private void collectRows(Element container, StyleNode parent, List<Row> rows) {
-        StyleNode section = StyleNode.from(container, parent);
-        for (Element element : children(container)) {
-            if (!element.hasAttributeNS(NS, "each") && !visible(element)) continue;
-            if ("tr".equals(element.getLocalName())) rows.add(new Row(element, section));
-            else collectRows(element, section, rows);
-        }
-    }
-
-    private void prepareWidths(List<Row> rows) {
-        int last = rows.size() - 1;
-        while (last >= 0 && !rows.get(last).hasWidths) last--;
-        if (last < 0) return;
-        layout.reset(0);
-        for (int i = 0; i <= last; i++) {
-            Row row = rows.get(i);
-            check(row.loop == null, "Declare header widths before loop rows");
-            layout.beginRow(i);
-            for (TemplateCell cell : row.cells) {
-                int start = layout.place(cell);
-                if (cell.width != 0) {
-                    for (int c = 1; c <= cell.columns; c++) sheet.headerWidth(start + c, cell.width);
+            String range=element.getAttribute("used-range");
+            String grid=element.getAttribute("show-grid-lines").trim();
+            double[] widths=ColumnWidths.read(element,"widths");
+            int x=integer(element,"freeze-cols",0), y=integer(element,"freeze-rows",0);
+            Plan plan=compiler.blocks(children(element),StyleNode.from(element,parent),styles,null);
+            actions.add((book,scope) -> {
+                WorkbookWriter.Sheet sheet=book.sheet(name).freeze(x,y);
+                if (!range.isEmpty()) sheet.usedRange(range);
+                if ("false".equals(grid) || "0".equals(grid)) sheet.hideGridLines();
+                if (widths.length>0) sheet.widthRaw(widths);
+                Cursor cursor=plan.open(scope,new Lane(sheet,0,TableLayout.MAX_COLUMNS));
+                Line line=new Line();
+                while (cursor.next(line)) {
+                    check(line.row<TableLayout.MAX_ROWS,"Excel row limit exceeded");
+                    if (line.height>0) sheet.height(line.row,line.height);
+                    line.height=0;
+                    line.row++;
                 }
-            }
+            });
         }
     }
 
-    private void renderTable(List<Row> rows) {
-        layout.reset(rowIndex);
-        for (Row row : rows) {
-            if (row.loop == null) row.write(model);
-            else row.repeat();
-        }
-        rowIndex = Math.max(rowIndex, layout.end());
+    void render(WorkbookWriter workbook, Map<String,Object> model) {
+        Scope root=new Scope(model,Collections.unmodifiableMap(new HashMap<>(model)),null,Collections.emptyMap());
+        for (BiConsumer<WorkbookWriter,Scope> action : actions) action.accept(workbook,root);
     }
 
-    private void write(TemplateCell cell, int column, Map<String, Object> scope) {
-        sheet.cell(rowIndex, column, cell.value.get(scope), cell.style, cell.rows, cell.columns);
+    static Predicate<Map<String,Object>> condition(Element e) {
+        return e.hasAttributeNS(NS,"if") ? Expressions.condition(e.getAttributeNS(NS,"if")) : m -> true;
     }
 
-    private void endRow(int height) {
-        if (height > 0) sheet.height(rowIndex, height);
-        rowIndex++;
-    }
-
-    private final class Row {
-        final List<TemplateCell> cells = new ArrayList<>();
-        final int height;
-        final String loop, alias;
-        final Predicate<Map<String, Object>> filter;
-        boolean hasWidths;
-
-        Row(Element row, StyleNode parent) {
-            StyleNode style = StyleNode.from(row, parent);
-            height = integer(row, "height", 0);
-            loop = row.hasAttributeNS(NS, "each") ? row.getAttributeNS(NS, "each") : null;
-            alias = row.getAttributeNS(NS, "index");
-            filter = loop != null && row.hasAttributeNS(NS, "if") ? Expressions.condition(row.getAttributeNS(NS, "if")) : null;
-            for (Element element : children(row)) {
-                TemplateCell cell = new TemplateCell(element, style, stylesheet);
-                cells.add(cell);
-                hasWidths |= cell.width != 0;
-            }
-        }
-
-        void repeat() {
-            int colon = loop.indexOf(':'); // Binding syntax is checked by the XSD.
-            String variable = loop.substring(0, colon).trim();
-            check(!alias.equals(variable), "Invalid loop index alias");
-            Object data = Expressions.value(loop.substring(colon + 1)).get(model);
-            check(data != null, "Loop source is null");
-
-            // One local scope per loop. Sibling loops and the outer model never see its aliases.
-            Map<String, Object> scope = new HashMap<>(model);
-            Map<String, Object> state = alias.isEmpty() ? Collections.emptyMap() : new HashMap<>();
-            if (!alias.isEmpty()) scope.put(alias, state);
-            int index = 0;
-            for (Object item : items(data)) {
-                scope.put(variable, item);
-                if (!alias.isEmpty()) {
-                    state.put("index", index);
-                    state.put("number", index + 1);
-                    state.put("first", index == 0);
-                    state.put("even", (index + 1) % 2 == 0);
-                }
-                if (filter == null || filter.test(scope)) write(scope);
-                index++;
-            }
-        }
-
-        void write(Map<String, Object> scope) {
-            layout.beginRow(rowIndex);
-            for (TemplateCell cell : cells) TemplateRenderer.this.write(cell, layout.place(cell), scope);
-            endRow(height);
-        }
-    }
-
-    private static Iterable<?> items(Object source) {
-        if (source instanceof Iterable) return (Iterable<?>) source;
-        if (source instanceof Object[]) return Arrays.asList((Object[]) source);
-        if (!source.getClass().isArray()) throw new SheetWeaveException("Loop source must be Iterable or array");
-        int length = Array.getLength(source);
-        return new AbstractList<Object>() {
-            @Override public Object get(int i) { return Array.get(source, i); }
-            @Override public int size() { return length; }
-        };
-    }
-
-    private static List<Element> children(Element element) {
-        List<Element> result = new ArrayList<>();
-        for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling())
-            if (child instanceof Element) result.add((Element) child);
+    static List<Element> children(Element element) {
+        List<Element> result=new ArrayList<>();
+        for (Node child=element.getFirstChild();child!=null;child=child.getNextSibling())
+            if (child instanceof Element) result.add((Element)child);
         return result;
+    }
+
+    private static final class Compiler {
+        final Components registry;
+        final Map<String,List<Element>> bodies=new HashMap<>();
+        final Map<String,Plan> plans=new HashMap<>();
+        final Map<String,Set<String>> slots=new HashMap<>();
+        final Set<String> path=new LinkedHashSet<>();
+
+        Compiler(Components registry, Schema grammar) {
+            this.registry=registry;
+            registry.definitions.forEach((name,def) -> {
+                if (def.xml!=null) bodies.put(name,children(SheetWeave.parse(def.xml,grammar)));
+            });
+            for (String name : bodies.keySet()) component(name);
+        }
+
+        Plan component(String name) {
+            if (plans.containsKey(name)) return plans.get(name);
+            check(path.add(name),"Component cycle "+path+" -> "+name);
+            Set<String> declared=new HashSet<>();
+            slots.put(name,declared);
+            Plan plan=blocks(bodies.get(name),null,registry.definitions.get(name).styles,declared);
+            plans.put(name,plan);
+            path.remove(name);
+            return plan;
+        }
+
+        Plan blocks(List<Element> elements, StyleNode parent, Stylesheet styles, Set<String> declared) {
+            List<Plan> result=new ArrayList<>();
+            for (Element e : elements) {
+                if (NS.equals(e.getNamespaceURI()) && "props".equals(e.getLocalName())) continue;
+                Predicate<Map<String,Object>> visible=condition(e);
+                Plan plan=Components.UI.equals(e.getNamespaceURI()) ? call(e,parent,styles,declared)
+                    : block(e,parent,styles,declared);
+                result.add((scope,lane) -> visible.test(scope.values) ? plan.open(scope,lane) : EMPTY);
+            }
+            return sequence(result);
+        }
+
+        private Plan call(Element e, StyleNode parent, Stylesheet styles, Set<String> declared) {
+            String name=e.getLocalName();
+            Components.Definition def=registry.definitions.get(name);
+            check(def!=null,"Unknown component "+name);
+            Map<String,Expressions.Value> bindings=def.bindings(e);
+            Component factory=def.factory;
+            Plan body=factory==null ? component(name) : null;
+            Map<String,Plan> fills=new HashMap<>();
+            List<Element> content=new ArrayList<>();
+            for (Element child : children(e)) {
+                if (NS.equals(child.getNamespaceURI()) && "fill".equals(child.getLocalName())) {
+                    String slot=child.getAttribute("name");
+                    check(!fills.containsKey(slot),"Duplicate fill "+slot);
+                    fills.put(slot,blocks(children(child),parent,styles,declared));
+                } else content.add(child);
+            }
+            if (!content.isEmpty()) fills.put("",blocks(content,parent,styles,declared));
+            if (body!=null) check(slots.get(name).containsAll(fills.keySet()),"Unknown slot on "+name);
+            return (caller,lane) -> {
+                Map<String,Object> values=new HashMap<>();
+                bindings.forEach((key,value) -> values.put(key,value.get(caller.values)));
+                if (factory!=null) return javaRows(factory,values.get("data"),caller.context,lane);
+                values.put("context",caller.context);
+                return body.open(new Scope(values,caller.context,caller,fills),lane);
+            };
+        }
+
+        private Plan block(Element e, StyleNode parent, Stylesheet styles, Set<String> declared) {
+            switch (e.getLocalName()) {
+                case "slot":
+                    String slot=e.getAttribute("name");
+                    check(declared!=null && declared.add(slot),"Duplicate slot or slot outside component: "+slot);
+                    return (scope,lane) -> {
+                        Plan fill=scope.fills.get(slot);
+                        return fill==null ? EMPTY : fill.open(scope.caller,lane);
+                    };
+                case "horizontal":
+                    List<Plan> lanes=new ArrayList<>();
+                    List<Integer> widths=new ArrayList<>();
+                    for (Element child : children(e)) {
+                        widths.add(integer(child,"columns",0));
+                        lanes.add(blocks(children(child),parent,styles,declared));
+                    }
+                    return horizontal(lanes,widths,integer(e,"gap",0));
+                case "ignore-error":
+                    String range=e.getAttribute("range");
+                    IgnoredError error=IgnoredError.parse(e.getAttribute("type"));
+                    return (scope,lane) -> { lane.sheet.ignoreErrors(range,error); return EMPTY; };
+                case "spacer":
+                    int count=integer(e,"rows",1);
+                    return (scope,lane) -> new Cursor() {
+                        int remaining=count;
+                        public boolean next(Line line) { return remaining-- > 0; }
+                    };
+                case "text": return text(e,parent,styles);
+                case "table": return new TablePlan(e,parent,styles);
+                default: throw new SheetWeaveException("Unsupported block "+e.getNodeName());
+            }
+        }
+
+        private static Plan text(Element e, StyleNode parent, Stylesheet styles) {
+            TemplateCell cell=new TemplateCell(e,parent,styles);
+            int height=integer(e,"height",0);
+            check(!e.hasAttribute("span") || !e.hasAttributeNS(NS,"span"),"Specify only one span");
+            Expressions.Value dynamic=e.hasAttributeNS(NS,"span") ? Expressions.value(e.getAttributeNS(NS,"span")) : null;
+            return (scope,lane) -> {
+                int width=dynamic==null ? cell.columns : span(dynamic.get(scope.values));
+                lane.fit(width);
+                return new Cursor() {
+                    boolean written;
+                    public boolean next(Line line) {
+                        if (written) return false;
+                        lane.write(line,0,cell,width,scope.values);
+                        line.height(height);
+                        written=true;
+                        return true;
+                    }
+                };
+            };
+        }
+
+        private static int span(Object value) {
+            try {
+                int n=new java.math.BigDecimal(String.valueOf(value)).intValueExact();
+                check(n>=1 && n<=TableLayout.MAX_COLUMNS,"Invalid span");
+                return n;
+            } catch (ArithmeticException | NumberFormatException ex) {
+                throw new SheetWeaveException("Invalid span",ex);
+            }
+        }
     }
 }
