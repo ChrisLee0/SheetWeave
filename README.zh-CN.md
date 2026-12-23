@@ -555,7 +555,7 @@ sheet.ignoreErrors("C2", IgnoredError.FORMULA, IgnoredError.EVAL_ERROR);
 - **列宽语义已变更**。保留旧版布局时，请将 Java 的 `width` 改成 `widthRaw`，将 XML 的 `widths` 改成 `widths-raw`。
 - `hideGridLines()` 等价于 `showGridLines(false)`。这只改变工作表视图。列宽、冻结和网格线都要在第一行之前设置，包括标题行。
 - `property(name, value)` 保存工作簿级字符串元数据，也可用 `SheetWeave.create().property(...)`。模板 `sw:property` 在生成时覆盖完全同名的 Java 设置。避免用仅大小写不同的名称。不要把密钥放在文档属性中。
-- `ignoreErrors` 在切换工作表前均可调用。每次传入一个 A1 坐标或一个矩形，如 `B2:D500`。同一范围的多次设置会合并。优先按列或连续区域声明，减少元数据占用。该 API 仅控制 Excel 背景检查提示，不能修复错误、转换数据或吞掉 Java 异常。
+- `ignoreErrors` 在切换工作表前均可调用。按范围忽略时传入一个 A1 坐标或一个矩形，如 `B2:D500`。同一范围的多次设置会合并。优先按列或连续区域声明，减少元数据占用。该 API 仅控制 Excel 背景检查提示，不能修复错误、转换数据或吞掉 Java 异常。
 
 ### 按表头设置列宽
 
@@ -601,7 +601,9 @@ Java 可以连续追加，如 `sheet.width(12).widthPixels(100).widthRaw(12)` �
 
 参考环境为 Calibri 11pt、96 DPI、100% 缩放，最大数字宽度 7 像素。按 [Microsoft 列宽公式](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.column?view=openxml-3.0.1) 计算，正常列预留 5 像素，窄于 1 字符的列按每字符 12 像素估算。以界面显示的两位小数为准，12 对应 89 像素，12.01 对应 90 像素，预计显示 12.14。当前写入器把原始宽度上限设为 255，超出可表示范围时抛出异常。不同字体、DPI 和客户端的显示可能变化。列宽不保证容纳指定数量的汉字。
 
-XML 每次声明一种检查，如 `<sw:ignore-error range="A2:A100" type="numberStoredAsText"/>`。
+调用 `sheet.ignoreErrors()` 或在工作表内写 `<sw:ignore-error/>`，即可忽略当前工作表全部单元格（`A1:XFD1048576`）的九类后台检查提示。XLSX 和 XLSB 均只写一条规则，不改变单元格的值，也不会隐藏 `#DIV/0!` 等错误值。其他工作表不受影响。
+
+按范围忽略时，XML 必须同时指定 range 和 type，如 `<sw:ignore-error range="A2:A100" type="numberStoredAsText"/>`。
 
 | Java 的 `IgnoredError` 常量 | XML 的 `type` | 检查内容 |
 |---|---|---|

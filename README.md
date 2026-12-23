@@ -597,7 +597,9 @@ The model assumes Calibri 11 pt, 96 DPI, 100% zoom and a maximum digit width of 
 
 ### Ignore Excel warnings
 
-Call `ignoreErrors` before switching sheets. Supply one A1 cell or rectangle per call. Repeated calls on the same range combine checks. Prefer a single range over thousands of references. XML accepts one check per declaration, for example `<sw:ignore-error range="A2:A100" type="numberStoredAsText"/>`.
+Call `sheet.ignoreErrors()` or place `<sw:ignore-error/>` inside a sheet to suppress all nine background checks across the current sheet (`A1:XFD1048576`). This writes one rule in XLSX or XLSB. It leaves values and visible errors such as `#DIV/0!` unchanged. Other sheets keep their own settings.
+
+For selective checks, supply both range and type before switching sheets. Repeated calls on the same range combine checks. Prefer a single range over thousands of references. XML accepts one check per declaration, for example `<sw:ignore-error range="A2:A100" type="numberStoredAsText"/>`.
 
 | Java `IgnoredError` | XML `type` | Check |
 |---|---|---|

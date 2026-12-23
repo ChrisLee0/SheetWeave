@@ -203,11 +203,40 @@ public class SheetWeaveTest {
         }
     }
 
+    @Test public void ignoreAllChecksIsSheetLocalAndDoesNotExpandData() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (XlsxWriter book=new XlsxWriter(out)) {
+            book.sheet("First").ignoreErrors("B1",IgnoredError.FORMULA).row("001")
+                .ignoreErrors().ignoreErrors().ignoreErrors("C2",IgnoredError.EVAL_ERROR);
+            book.sheet("Second").row("002");
+        }
+        String data=part(out.toByteArray(),"worksheets/sheet1.xml");
+        assertEquals(1,data.split("<ignoredError ").length-1);
+        assertTrue(data.contains("sqref='A1:XFD1048576'"));
+        assertEquals(1,data.split("<c ").length-1);
+        assertTrue(data.contains(">001</t>"));
+        for (IgnoredError check:IgnoredError.values()) assertTrue(data.contains(" "+check.xml+"='1'"));
+        assertFalse(part(out.toByteArray(),"worksheets/sheet2.xml").contains("<ignoredErrors>"));
+    }
+
+    @Test public void templateIgnoreAllRequiresBothAttributesOrNeither() throws Exception {
+        for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            SheetWeave.create().template(wrap("<sw:ignore-error/><sw:text>001</sw:text>"))
+                .mode(mode).writeTo(out);
+            assertTrue(part(out.toByteArray(),"worksheets/sheet1.xml").contains("sqref='A1:XFD1048576'"));
+        }
+        for (String attr:Arrays.asList("range='A1'", "type='formula'")) {
+            try { SheetWeave.create().template(wrap("<sw:ignore-error "+attr+"/>")).compile(); fail(attr); }
+            catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("range and type")); }
+        }
+    }
+
     @Test public void directRichRowsAndErrorChecks() throws Exception {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         try (XlsxWriter book=new XlsxWriter(out)) {
             XlsxWriter.Sheet sheet=book.sheet("Report").hideGridLines().freeze(1,1);
-            sheet.row(Cell.of(RichText.create().append("X",f->f.italic().fontSize(16)))
+            sheet.row(Cell.of(RichText.create().append("X",f->f.family("Arial").bold().italic().fontSize(16)))
                 .attribute("color","#123456"));
             sheet.ignoreErrors("a1",IgnoredError.FORMULA).ignoreErrors("A1",IgnoredError.EVAL_ERROR);
             for (String bad:Arrays.asList("A0","XFE1","B2:A1","A1048577","A1'")) {
@@ -219,6 +248,7 @@ public class SheetWeaveTest {
         }
         String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
         assertTrue(xml.contains("topLeftCell='B2'") && xml.contains("showGridLines='0'"));
+        assertTrue(xml.contains("<rFont val='Arial'/><b val='1'/><i val='1'/>"));
         assertTrue(xml.contains("FF123456") && xml.contains("<i val='1'/>") && xml.contains("<sz val='16'/>"));
         assertTrue(xml.contains("sqref='A1' evalError='1' formula='1'"));
     }

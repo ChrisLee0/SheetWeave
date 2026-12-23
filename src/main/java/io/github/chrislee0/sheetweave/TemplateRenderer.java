@@ -144,6 +144,10 @@ final class TemplateRenderer {
                     }
                     return horizontal(lanes,widths,integer(e,"gap",0));
                 case "ignore-error":
+                    check(e.hasAttribute("range") == e.hasAttribute("type"),
+                        "Specify both range and type on sw:ignore-error or omit both");
+                    if (!e.hasAttribute("range"))
+                        return (scope,lane) -> { lane.sheet.ignoreErrors(); return EMPTY; };
                     String range=e.getAttribute("range");
                     IgnoredError error=IgnoredError.parse(e.getAttribute("type"));
                     return (scope,lane) -> { lane.sheet.ignoreErrors(range,error); return EMPTY; };

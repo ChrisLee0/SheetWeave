@@ -182,12 +182,23 @@ public abstract class WorkbookWriter implements Closeable {
         }
         public Sheet hideGridLines() { return showGridLines(false); }
 
+        private static final String FULL_SHEET = "A1:XFD1048576";
+
+        /** Suppress all background error checks on this sheet without changing cell values. */
+        public Sheet ignoreErrors() {
+            active();
+            ignored.clear();
+            return ignoreErrors(FULL_SHEET, IgnoredError.values());
+        }
+
         /** A single A1 reference or inclusive rectangle. May be called after the rows. */
         public Sheet ignoreErrors(String range, IgnoredError... checks) {
             active();
             Range parsed=Range.parse(range);
             String key=parsed.address;
             check(checks.length>0,"Specify an error check");
+            Range full = ignored.get(FULL_SHEET);
+            if (full != null && full.checks.size() == IgnoredError.values().length) return this;
             ignored.putIfAbsent(key,parsed);
             ignored.get(key).checks.addAll(Arrays.asList(checks));
             return this;

@@ -118,9 +118,23 @@ public class XlsbWriterTest {
         assertEquals(0xffff901e,records(styles,0x2e).get(1).getInt(7));
     }
 
+    @Test public void ignoreAllChecksWritesOneFullSheetRange() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (WorkbookWriter book=ExcelFormat.XLSB.writer(out)) {
+            book.sheet("All").ignoreErrors().row("001");
+        }
+        ByteBuffer rule=one(unzip(out.toByteArray()).get(SHEET),0x289);
+        assertEquals(0x1ff,rule.getInt());
+        assertEquals(1,rule.getInt());
+        assertEquals(0,rule.getInt());
+        assertEquals(1048575,rule.getInt());
+        assertEquals(0,rule.getInt());
+        assertEquals(16383,rule.getInt());
+    }
+
     @Test public void richTextUsesUtf16OffsetsAndOnlySharesFormattedValues() throws Exception {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
-        RichText value=RichText.create().append("A😀").append("红",f->f.bold().color("red"));
+        RichText value=RichText.create().append("A😀").append("红",f->f.family("Arial").italic().bold().color("red"));
         try (WorkbookWriter book=ExcelFormat.XLSB.writer(out)) {
             book.sheet("One").row("plain",value);
             book.sheet("Two").row(value);
@@ -136,7 +150,10 @@ public class XlsbWriterTest {
         assertEquals(0,item.getInt());
         assertEquals(3,item.getShort());
         assertEquals(1,item.getShort());
-        assertEquals(700,records(parts.get("xl/styles.bin"),0x2b).get(1).getShort(4));
+        ByteBuffer font=records(parts.get("xl/styles.bin"),0x2b).get(1);
+        assertEquals(700,font.getShort(4));
+        assertEquals(2,font.getShort(2) & 2);
+        assertEquals("Arial",text(font,21));
         assertEquals(0,one(parts.get(SHEET),7).getInt(8));
         assertEquals("plain",text(one(parts.get(SHEET),6),8));
     }

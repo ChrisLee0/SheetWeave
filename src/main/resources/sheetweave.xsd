@@ -138,10 +138,10 @@
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:group ref="sw:Block"/>
       <xs:element name="ignore-error" form="qualified">
-        <xs:annotation><xs:documentation>忽略指定单元格或矩形区域的检查提示，例如 A2:A1048576。不会修改数据。</xs:documentation></xs:annotation>
+        <xs:annotation><xs:documentation>同时省略 range 和 type 时忽略当前工作表的所有检查提示。指定范围时必须同时指定检查类型。不会修改数据。</xs:documentation></xs:annotation>
         <xs:complexType>
-          <xs:attribute name="range" type="sw:Range" use="required"/>
-          <xs:attribute name="type" use="required">
+          <xs:attribute name="range" type="sw:Range"/>
+          <xs:attribute name="type">
             <xs:simpleType><xs:restriction base="xs:string">
               <xs:enumeration value="numberStoredAsText"/>
               <xs:enumeration value="evalError"/>
