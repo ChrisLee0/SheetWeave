@@ -320,6 +320,13 @@ public abstract class WorkbookWriter implements Closeable {
 
         void height(int r,int points) { advance(r); height=points; }
 
+        /** Append blocks vertically. Horizontal groups consume one row per active lane. */
+        public Sheet blocks(RowBlock... blocks) {
+            active();
+            RowBlock.write(this,index+1,blocks);
+            return this;
+        }
+
         public Sheet row(Object... values) { return styledRow(Collections.emptyMap(),values); }
 
         public Sheet styledRow(Map<String,String> style,Object... values) {

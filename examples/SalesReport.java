@@ -12,8 +12,8 @@ public class SalesReport {
         List<Map<String, Object>> orders = new ArrayList<>();
         orders.add(order("客户 A", "12345.67"));
         orders.add(order("客户 B", "800.00"));
-        String template = new String(Files.readAllBytes(Paths.get("src/test/resources/sales.sw.xml")), StandardCharsets.UTF_8);
-        String stylesheet = new String(Files.readAllBytes(Paths.get("src/test/resources/sales.scss")), StandardCharsets.UTF_8);
+        String template = new String(Files.readAllBytes(Paths.get("examples/sales/sales.sw.xml")), StandardCharsets.UTF_8);
+        String stylesheet = new String(Files.readAllBytes(Paths.get("examples/sales/sales.scss")), StandardCharsets.UTF_8);
         Files.createDirectories(Paths.get("target"));
         try (OutputStream output = Files.newOutputStream(Paths.get("target/sales.xlsx"))) {
             SheetWeave.create().template(template).stylesheet(stylesheet)

@@ -5,6 +5,7 @@ import java.lang.reflect.*;
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.regex.*;
 
 /** Parse the restricted expression language once. Only values are read during iteration. */
@@ -54,11 +55,20 @@ final class Expressions {
             if (name.equals("class") || name.equals("classLoader"))
                 return model -> { throw new SheetWeaveException("Forbidden property: " + name); };
         }
-        return model -> {
-            Object current = model;
-            for (String name : path) current = read(current, name, source);
-            return current;
-        };
+        return model -> readPath(model,path,source);
+    }
+
+    static Function<Object,Object> field(String source) {
+        String[] path=source.split("\\.");
+        for (String name : path)
+            if (name.equals("class") || name.equals("classLoader"))
+                throw new SheetWeaveException("Forbidden property: "+name);
+        return record -> readPath(record,path,source);
+    }
+
+    private static Object readPath(Object current, String[] path, String source) {
+        for (String name : path) current = read(current, name, source);
+        return current;
     }
 
     private static Object read(Object target, String name, String source) {
