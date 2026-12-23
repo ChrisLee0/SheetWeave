@@ -2,9 +2,10 @@ package io.github.chrislee0.sheetweave;
 
 import java.util.*;
 import java.util.function.Consumer;
-import static io.github.chrislee0.sheetweave.XlsxWriter.*;
+import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
+import static io.github.chrislee0.sheetweave.CellXml.escape;
 
-/** Inline rich text. Each append adds a run, never a shared-string entry. */
+/** Each append adds a run. The output encoding is selected by the workbook. */
 public final class RichText {
     private final List<Run> runs = new ArrayList<>();
     private int length;
@@ -64,26 +65,26 @@ public final class RichText {
         }
     }
 
-    String xml(Map<String,String> base) {
-        StringBuilder xml=new StringBuilder();
+    void forEachRun(Map<String,String> base, java.util.function.BiConsumer<String,Map<String,String>> consumer) {
         for (Run r:runs) {
             if (r.text.isEmpty()) continue;
             Map<String,String> f=new HashMap<>(base);
             f.putAll(r.attrs);
-            String size=f.getOrDefault("font-size","11pt");
-            String color=f.get("color");
-            String weight=f.getOrDefault("font-weight","normal");
-            String italic=f.getOrDefault("font-style","normal");
-            check(weight.matches("bold|normal") && italic.matches("italic|normal"),"Invalid run font style");
-            check(size.matches("[1-9][0-9]{0,2}pt") && Integer.parseInt(size.replace("pt",""))<=409,"Invalid run font size");
-            if (color!=null) color=Colors.hex(color);
-            xml.append("<r><rPr><rFont val='").append(escape(f.getOrDefault("font-family","Calibri"))).append("'/>");
-            xml.append("<b val='").append(weight.equals("bold")?1:0).append("'/><i val='")
-                .append(italic.equals("italic")?1:0).append("'/>");
-            if (color!=null) xml.append("<color rgb='FF").append(color.substring(1)).append("'/>");
-            xml.append("<sz val='").append(size.replace("pt","")).append("'/></rPr><t xml:space='preserve'>")
-                .append(escape(r.text)).append("</t></r>");
+            consumer.accept(r.text, f);
         }
+    }
+
+    String xml(Map<String,String> base) {
+        StringBuilder xml=new StringBuilder();
+        forEachRun(base, (text, attrs) -> {
+            Styles.Font f = new Styles.Font(attrs);
+            xml.append("<r><rPr><rFont val='").append(escape(f.name)).append("'/>");
+            xml.append("<b val='").append(f.bold ? 1 : 0).append("'/><i val='")
+                .append(f.italic ? 1 : 0).append("'/>");
+            if (f.color!=null) xml.append("<color rgb='FF").append(f.color.substring(1)).append("'/>");
+            xml.append("<sz val='").append(f.size).append("'/></rPr><t xml:space='preserve'>")
+                .append(escape(text)).append("</t></r>");
+        });
         return xml.length()==0?"<t/>":xml.toString();
     }
 }

@@ -11,12 +11,16 @@ public final class Stylesheet {
     private static final Set<String> INHERITED = new HashSet<String>(Arrays.asList(
         "font-family", "font-size", "font-weight", "font-style", "color", "text-align"));
     private static final Pattern SIMPLE = Pattern.compile("(?:[a-z][a-z0-9-]*|\\*)?(?:[.#][a-zA-Z_][a-zA-Z0-9_-]*)*");
+    private static final Pattern TOKEN = Pattern.compile("^[a-z][a-z0-9-]*|^\\*|[.#][a-zA-Z_][a-zA-Z0-9_-]*");
     private final List<Rule> rules;
     private Stylesheet(List<Rule> rules) { this.rules = Collections.unmodifiableList(rules); }
 
     public static Stylesheet parse(String source) {
         Parser parser = new Parser(Objects.requireNonNull(source, "source"));
         parser.block(Collections.<String>emptyList(), false);
+        // List.sort is stable, so equal specificity preserves declaration order.
+        parser.rules.sort(Comparator.comparingInt((Rule r) -> r.ids)
+                .thenComparingInt(r -> r.classes).thenComparingInt(r -> r.tags));
         return new Stylesheet(parser.rules);
     }
 
@@ -26,25 +30,15 @@ public final class Stylesheet {
             Map<String, String> parent = resolve(node.parent);
             for (String key : INHERITED) if (parent.containsKey(key)) result.put(key, parent.get(key));
         }
-        List<Rule> matched = new ArrayList<Rule>();
-        for (Rule rule : rules) if (rule.matches(node)) matched.add(rule);
-        Collections.sort(matched, (a, b) -> {
-            int c = Integer.compare(a.ids, b.ids);
-            if (c == 0) c = Integer.compare(a.classes, b.classes);
-            if (c == 0) c = Integer.compare(a.tags, b.tags);
-            if (c == 0) c = Integer.compare(a.order, b.order);
-            return c;
-        });
-        for (Rule rule : matched) result.put(rule.property, rule.value);
+        for (Rule rule : rules) if (rule.matches(node)) result.put(rule.property, rule.value);
         return result;
     }
 
     private static final class Rule {
         final String[] parts;
         final String property, value;
-        final int order;
         int ids, classes, tags;
-        Rule(String selector, String property, String value, int order) {
+        Rule(String selector, String property, String value) {
             this.parts = selector.trim().split("\\s+");
             for (String part : parts) {
                 if (part.isEmpty() || !SIMPLE.matcher(part).matches())
@@ -52,7 +46,7 @@ public final class Stylesheet {
                 for (char ch : part.toCharArray()) { if (ch == '#') ids++; if (ch == '.') classes++; }
                 if (Character.isLetter(part.charAt(0))) tags++;
             }
-            this.property = property; this.value = value; this.order = order;
+            this.property = property; this.value = value;
         }
         boolean matches(StyleNode node) {
             if (!simple(parts[parts.length - 1], node)) return false;
@@ -65,7 +59,7 @@ public final class Stylesheet {
             return true;
         }
         boolean simple(String selector, StyleNode node) {
-            Matcher matcher = Pattern.compile("(^[a-z][a-z0-9-]*|^\\*|[.#][a-zA-Z_][a-zA-Z0-9_-]*)").matcher(selector);
+            Matcher matcher = TOKEN.matcher(selector);
             while (matcher.find()) {
                 String token = matcher.group();
                 if (token.charAt(0) == '.' && !node.classes.contains(token.substring(1))) return false;
@@ -115,15 +109,13 @@ public final class Stylesheet {
                     if (parents.isEmpty()) fail("Declaration outside a selector");
                     int colon = token.indexOf(':');
                     if (colon <= 0) fail("Expected property: value");
-                    String property = token.substring(0, colon).trim();
+                    String property = Styles.canonicalKey(token.substring(0, colon).trim());
                     String value = token.substring(colon + 1).trim();
-                    // Both declarations target the same Excel numFmt, including in the cascade.
-                    if (property.equals("-excel-date-format")) property = "-excel-number-format";
                     if (!PROPERTIES.contains(property)) fail("Unsupported property: " + property);
                     if (value.isEmpty() || value.contains("!important")) fail("Empty value or unsupported !important");
                     if ((value.startsWith("\"") && value.endsWith("\"")) ||
                         (value.startsWith("'") && value.endsWith("'"))) value = value.substring(1, value.length() - 1);
-                    for (String parent : parents) rules.add(new Rule(parent, property, value, rules.size()));
+                    for (String parent : parents) rules.add(new Rule(parent, property, value));
                     if (end == '}') return;
                 }
             }

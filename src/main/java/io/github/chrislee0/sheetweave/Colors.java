@@ -1,6 +1,7 @@
 package io.github.chrislee0.sheetweave;
 
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Opaque CSS named colors and direct RGB values. */
 final class Colors {
@@ -155,20 +156,23 @@ final class Colors {
         NAMES.put("yellowgreen","#9ACD32");
         NAMES.put("rebeccapurple","#663399");
     }
+    private static final Pattern HEX = Pattern.compile("#[0-9a-f]{6}");
+    private static final Pattern RGB = Pattern.compile("rgb[(] *[0-9]{1,3} *, *[0-9]{1,3} *, *[0-9]{1,3} *[)]");
+
     static String hex(String value) {
         String s=value.trim().toLowerCase(Locale.ROOT);
-        if (s.matches("#[0-9a-f]{6}")) return s.toUpperCase(Locale.ROOT);
-        if (s.matches("rgb[(] *[0-9]{1,3} *, *[0-9]{1,3} *, *[0-9]{1,3} *[)]")) {
+        if (HEX.matcher(s).matches()) return s.toUpperCase(Locale.ROOT);
+        if (RGB.matcher(s).matches()) {
             int rgb=0;
             for (String component:s.substring(4,s.length()-1).split(",")) {
                 int channel=Integer.parseInt(component.trim());
-                XlsxWriter.check(channel<=255,"RGB channel exceeds 255");
+                SheetWeaveException.check(channel<=255,"RGB channel exceeds 255");
                 rgb=rgb*256+channel;
             }
             return String.format(Locale.ROOT,"#%06X",rgb);
         }
         String result=NAMES.get(s);
-        XlsxWriter.check(result!=null,"Expected #RRGGBB, rgb(r,g,b) or CSS color name: "+value);
+        SheetWeaveException.check(result!=null,"Expected #RRGGBB, rgb(r,g,b) or CSS color name: "+value);
         return result;
     }
 }

@@ -242,6 +242,7 @@ public class SheetWeaveTest {
         assertTrue(part(out.toByteArray(),"worksheets/sheet1.xml").contains("Hello"));
         assertEquals(0, dir.toFile().list().length);
         try (TempWorkbook first = report.stage(); TempWorkbook second = report.stage()) {
+            assertTrue(second.size() > 0);
             assertEquals(2, dir.toFile().list().length);
             out.reset();
             first.writeTo(out);
@@ -406,5 +407,106 @@ public class SheetWeaveTest {
             byte[] bytes=SheetWeave.create().template(prefix+attr+suffix).build();
             assertTrue(part(bytes,"worksheets/sheet1.xml").contains("width='12.0'"));
         }
+    }
+
+    @Test public void headerWidthsFollowLabelsAfterTitle() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        Header[] columns={Header.of("ID",12),Header.of("Note"),Header.pixels("Owner",84),Header.raw("Due",15)};
+        try (XlsxWriter book=new XlsxWriter(out)) {
+            book.sheet("Data").freezeTopRow(2).title("Report",columns.length)
+                .header(columns).row("001","ok","A","today");
+            book.sheet("Second").header(Collections.singletonMap("color","navy"),columns);
+        }
+        String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+        assertTrue(xml.indexOf("<cols>")<xml.indexOf("<sheetData>"));
+        assertTrue(xml.contains("min='1' max='1' width='12.7109375'"));
+        assertFalse(xml.contains("<col min='2'"));
+        assertTrue(xml.contains("min='3' max='3' width='12.0'"));
+        assertTrue(xml.contains("min='4' max='4' width='15.0'"));
+        assertTrue(xml.contains("r='C2'") && xml.contains(">Owner</t>"));
+    }
+
+    @Test public void templateHeaderWidthsAccountForSpans() throws Exception {
+        String body="<sw:text>Title</sw:text><table><thead><tr><th width='12' rowspan='2'>ID</th>"
+            +"<th colspan='2'>Details</th></tr><tr><th width-pixels='84'>Name</th>"
+            +"<th width-raw='15'>Date</th></tr></thead><tr sw:each='x : data'><td sw:value='x'/></tr></table>";
+        for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            SheetWeave.create().mode(mode).template(wrap(body)).bind("data",Arrays.asList("value")).writeTo(out);
+            String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+            assertTrue(xml.contains("min='1' max='1' width='12.7109375'"));
+            assertTrue(xml.contains("min='2' max='2' width='12.0'"));
+            assertTrue(xml.contains("min='3' max='3' width='15.0'"));
+            assertTrue(xml.contains(">value</t>"));
+        }
+        fails(wrap("<table><tr><th width='10' width-raw='11'/></tr></table>"),"only one");
+        fails(wrap("<table><tr><th width='10'/></tr><tr><th width='11'/></tr></table>"),"Conflicting widths");
+    }
+
+    public static final class Probe {
+        int calls;
+        public String getName() { calls++; return "getter-" + calls; }
+        public String getUnused() { throw new AssertionError("unselected branch"); }
+    }
+
+    @Test public void compiledReadersFetchCurrentValuesAndSkipInactiveBranches() throws Exception {
+        String template = wrap("<table><tr sw:each='o : data'><td sw:value='o.name'/>"
+                + "<td><sw:choose><sw:when test='true'>ok</sw:when>"
+                + "<sw:otherwise><sw:out value='o.unused'/></sw:otherwise></sw:choose></td></tr></table>");
+        Probe bean = new Probe();
+        Object[] data = {bean, Collections.singletonMap("name", "mapped"), bean};
+        byte[] bytes = SheetWeave.create().template(template).bind("data", data).build();
+        String xml = part(bytes, "worksheets/sheet1.xml");
+        assertEquals(2, bean.calls);
+        assertTrue(xml.contains(">getter-1<") && xml.contains(">mapped<") && xml.contains(">getter-2<"));
+    }
+
+    @Test public void primitiveArrayLoopsKeepAliasesLocal() throws Exception {
+        String template = wrap("<table><tr sw:each='x : numbers' sw:index='p' sw:if='p.even'>"
+                + "<td sw:value='p.number'/><td sw:value='x'/></tr></table>"
+                + "<sw:text sw:value='x'/><sw:text sw:value='p'/>");
+        byte[] bytes = SheetWeave.create().template(template).bind("numbers", new int[]{11,22,33,44})
+                .bind("x", "outer-item").bind("p", "outer-index").build();
+        String xml = part(bytes, "worksheets/sheet1.xml");
+        assertTrue(xml.contains("<v>2</v>") && xml.contains("<v>22</v>"));
+        assertTrue(xml.contains("<v>4</v>") && xml.contains("<v>44</v>"));
+        assertFalse(xml.contains("<v>33</v>"));
+        assertTrue(xml.contains(">outer-item<") && xml.contains(">outer-index<"));
+    }
+
+    @Test public void hiddenHeadersDoNotReserveGridSpace() throws Exception {
+        String template = wrap("<table><thead sw:if='false'><tr><th rowspan='4' width='30'>skip</th></tr></thead>"
+                + "<tr><th width='12' rowspan='2'>ID</th><th width='20'>Name</th></tr>"
+                + "<tr><td>second</td></tr></table><sw:text>End</sw:text>");
+        String xml = part(SheetWeave.create().template(template).build(), "worksheets/sheet1.xml");
+        assertTrue(xml.contains("min='1' max='1' width='12.7109375'"));
+        assertTrue(xml.contains("r='B2'") && xml.contains("r='A3'"));
+        assertFalse(xml.contains(">skip<"));
+    }
+
+    @Test public void xmlEscapingHandlesLiteralExcelEscapesAndSurrogatePairs() throws Exception {
+        String source = "a&b\r<>'\"_x000D_\ud83d\ude80";
+        String xml = part(SheetWeave.create().template(wrap("<sw:text sw:value='s'/>"))
+                .bind("s", source).build(), "worksheets/sheet1.xml");
+        assertTrue(xml.contains("a&amp;b&#13;&lt;&gt;&apos;&quot;_x005F_x000D_\ud83d\ude80"));
+        for (String invalid : Arrays.asList("\ud800", "\udc00", "\u0001", "\uffff")) {
+            try {
+                SheetWeave.create().template(wrap("<sw:text sw:value='s'/>")).bind("s", invalid).build();
+                fail("Invalid XML accepted");
+            } catch (SheetWeaveException expected) {
+                assertEquals("Invalid XML character", expected.getMessage());
+            }
+        }
+    }
+
+    @Test public void rejectedValueDoesNotLeavePartialXmlWhenCallerContinues() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XlsxWriter book = new XlsxWriter(out)) {
+            XlsxWriter.Sheet sheet = book.sheet("Data");
+            try { sheet.row(Double.NaN); fail(); }
+            catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("finite")); }
+            sheet.row("next");
+        }
+        assertTrue(part(out.toByteArray(), "worksheets/sheet1.xml").contains(">next<"));
     }
 }

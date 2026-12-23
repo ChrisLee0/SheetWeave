@@ -1,0 +1,13 @@
+<sw:component xmlns:sw="urn:sheetweave">
+  <sw:props>
+    <sw:prop name="label" required="true"/>
+    <sw:prop name="data" type="Iterable" required="true"/>
+  </sw:props>
+  <table>
+    <tr height="20"><th width="12">#</th><th width="22" sw:value="label"/></tr>
+    <tr sw:each="item : data" sw:index="loop">
+      <td sw:value="loop.number"/>
+      <td sw:value="item"/>
+    </tr>
+  </table>
+</sw:component>
