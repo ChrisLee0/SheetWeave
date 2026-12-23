@@ -18,7 +18,7 @@ final class ColumnWidths {
     }
 
     static double header(Element cell) {
-        if (!"th".equals(cell.getLocalName())) return 0;
+        if (!"th".equals(cell.getLocalName()) && !"column".equals(cell.getLocalName())) return 0;
         double[] widths = read(cell, "width");
         return widths.length == 0 ? 0 : widths[0];
     }

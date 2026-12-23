@@ -11,7 +11,7 @@ java -cp "target/examples:target/classes" SalesReport
 
 Open `target/sales.xlsx`. Windows uses `;` instead of `:` as the classpath separator; you can also run `SalesReport.main` from an IDE with this Maven project on its classpath.
 
-The template and stylesheet are shared with round-trip tests in `src/test/resources` to keep examples exercised by CI.
+The template and stylesheet are shared with round-trip tests in `examples/sales` to keep examples exercised by CI.
 
 ## One million rows
 
@@ -33,3 +33,37 @@ java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
 ```
 
 Omit the count for a twelve-row preview. Both formats use one compiled template and fresh inputs. Inspect `target/comparison.xlsx`, `target/comparison.xlsb` and the generated editor schemas under `target/schema/`.
+
+## Two-sheet order delivery report
+
+[DeliveryReport.java](DeliveryReport.java) registers [Summary](delivery/Summary.sw.xml) and [Details](delivery/Details.sw.xml)
+as XML components. Both use [Report.scss](delivery/Report.scss). The [workbook](delivery/Report.sw.xml)
+freezes the header and first two columns on Details. From the repository root after Maven verification, run
+
+```sh
+mkdir -p target/examples
+javac -encoding UTF-8 -cp target/classes -d target/examples examples/DeliveryReport.java
+java -cp target/examples:target/classes:examples DeliveryReport XLSX
+java -cp target/examples:target/classes:examples DeliveryReport XLSB
+```
+
+Open `target/Delivery-Report.xlsx` or `target/Delivery-Report.xlsb`. The default sample contains 72 fictional orders across six warehouses.
+A delivery is delayed only when its actual date is later than its expected date.
+The total row shows 54 on time and 18 delayed. Totals are computed at export time.
+Changing the detail cells in Excel will not recalculate them.
+
+For a database export, reuse the compiled plan, query grouped counts before opening the detail
+cursor and pass both to `DeliveryReport.write`. Use the same snapshot, filters and counting unit for
+both queries. Keep the cursor and its transaction open until writing completes. The caller closes
+the cursor and destination. Only the six grouped rows are materialized in this demonstration.
+The detail source is consumed once. Change one `sw:column` in [Details.sw.xml](delivery/Details.sw.xml)
+to add, remove or move a column. The header, field, width and formatting travel together.
+Both the summary table and details use precomputed odd and even colors. Dates and numbers
+remain typed. For a large synthetic run use the optional second argument. This overwrites
+the example output, so run it in a scratch build directory.
+
+```sh
+java -Xmx32m -cp target/examples:target/classes:examples DeliveryReport XLSB 1000000
+```
+
+The example supports up to 1,048,575 detail rows plus its header. Partition larger exports before rendering.
