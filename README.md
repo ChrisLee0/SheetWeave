@@ -8,6 +8,7 @@ Generate Excel `.xlsx` and `.xlsb` reports in Java 8 with no runtime dependencie
 
 | Task | Guide |
 |---|---|
+| Write formulas, native and formula hyperlinks | [Formulas and links](#links) |
 | Reuse dropdowns and reject invalid input | [Dropdowns](#dropdowns) |
 | Encrypt files, protect sheets and filter rows | [Protection](#protection) |
 | Define headers and fields together, alternate row colors | [Details](#details) |
@@ -615,7 +616,30 @@ For selective checks, supply both range and type before switching sheets. Repeat
 | `LIST_DATA_VALIDATION` | `listDataValidation` | List validation |
 | `CALCULATED_COLUMN` | `calculatedColumn` | Inconsistent calculated column |
 
-These flags control Excel indicators only. They do not fix data or suppress Java exceptions. Formula creation and structured Excel tables are unsupported.
+These flags control Excel indicators only. They do not fix data or suppress Java exceptions. Structured Excel tables are unsupported.
+
+<a id="links"></a>
+
+## Formulas and links
+
+See [LinkReport.java](examples/LinkReport.java). The first statement assumes the first row of a new sheet named Orders. In XML, bind the same Cell objects with `<td sw:value="item.link"/>` or a detail field.
+
+```java
+sheet.row(3, 12.5, Cell.formula("A1*B1", 37.5).numberFormat("0.00"));
+sheet.row(Cell.link("https://example.org/orders/42", "View order"));
+sheet.row(Cell.nativeLink("#Orders!A1", RichText.create()
+    .append("Back to ", f -> f.color("black")).append("Orders", f -> f.bold())));
+
+Details<Order> layout = Details.<Order>create()
+    .column("ID", 16, Order::getId)
+    .column("View", 22, o -> Cell.link(o.getUrl(), "View order"));
+```
+
+- `Cell.link(url, label)` and `Cell.link(url)` write a HYPERLINK formula with cached display text. `Cell.formulaLink` is the explicit equivalent. These write directly into the row and do not consume native hyperlink records. The helper limits each literal to 255 UTF-16 units and rejects longer strings without silently switching formats.
+- Only `Cell.nativeLink` creates a native hyperlink. The display label may be a String or RichText. The whole cell is clickable. A sheet holds up to 65,530 native links. The writer deflates the per-sheet metadata until the sheet closes. Its memory cost depends on the compressed addresses. Unique rich text also grows the XLSB shared string table.
+- Both helpers accept HTTP(S), mailto and internal addresses such as `#Order List!A1`. Validate destinations against your application policy. In large exports prefer the default and test recalculation and navigation in the target client. Generating over 65,530 formulas does not guarantee all clients can use them.
+- `Cell.formula(expression)` accepts a trusted Excel expression with an optional leading equals sign. Use English names and comma separators. Never concatenate untrusted text into formulas. Ordinary strings stay literal. There is no calculation engine. Pass a number, boolean or string as the second argument for cached results. Without it XLSX omits the result and XLSB uses a numeric zero pending recalculation.
+- XLSX passes formula text through without checking Excel syntax. XLSB compiles a subset with local A1 references, ranges, numbers, quoted strings, booleans, arithmetic, comparisons, concatenation and COUNT, IF, SUM, AVERAGE, MIN, MAX, ABS, ROUND, AND, OR, NOT and HYPERLINK. Unsupported XLSB syntax raises an exception. Cross-sheet formula references are outside this subset. Internal link targets work in both formats.
 
 <a id="dropdowns"></a>
 

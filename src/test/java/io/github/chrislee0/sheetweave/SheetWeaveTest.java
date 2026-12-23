@@ -653,4 +653,73 @@ public class SheetWeaveTest {
             .bind("rows",Collections.emptyList()).build(),"worksheets/sheet1.xml");
         assertTrue(empty.contains("sqref='D2:D9'"));
     }
+
+    @Test public void formulasAreExplicitAndPreserveCacheTypes() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (WorkbookWriter book=new XlsxWriter(out)) {
+            book.sheet("Calc").row("=1+2",Cell.formula("=1+2",3),Cell.formula("1<2",true),
+                Cell.formula("\"A&B\"","A&B"),Cell.formula("SUM(B1:B1)"));
+        }
+        String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+        assertTrue(xml.contains(">=1+2</t>"));
+        assertTrue(xml.contains("<f>1+2</f><v>3</v>"));
+        assertTrue(xml.contains("t='b'><f>1&lt;2</f><v>1</v>"));
+        assertTrue(xml.contains("t='str'><f>&quot;A&amp;B&quot;</f><v>A&amp;B</v>"));
+        assertTrue(xml.contains("<f>SUM(B1:B1)</f></c>"));
+        assertThrows(SheetWeaveException.class,()->Cell.formula("="));
+        assertThrows(SheetWeaveException.class,()->Cell.formula("1/2",Double.NaN));
+    }
+
+    @Test public void nativeLinksSeparateTargetAndFragmentWithRichLabels() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (WorkbookWriter book=new XlsxWriter(out)) {
+            book.sheet("Start").row(Cell.nativeLink("https://example.org/?a=1&b=2#info",
+                RichText.create().append("Read ").append("more",f->f.bold())),
+                Cell.nativeLink("#Bob's list!A2","Jump")).ignoreErrors();
+            book.sheet("Bob's list").row(Cell.nativeLink("mailto:test@example.org","Email"));
+        }
+        String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+        assertEquals(2,xml.split("<r>").length-1);
+        assertTrue(xml.contains("ref='A1' r:id='rId1' location='info'"));
+        assertTrue(xml.contains("ref='B1' location='&apos;Bob&apos;&apos;s list&apos;!A2'"));
+        assertTrue(xml.indexOf("</hyperlinks>")<xml.indexOf("<ignoredErrors>"));
+        String rel=part(out.toByteArray(),"worksheets/_rels/sheet1.xml.rels");
+        assertTrue(rel.contains("Target='https://example.org/?a=1&amp;b=2' TargetMode='External'"));
+        assertFalse(rel.contains("#info"));
+        assertTrue(part(out.toByteArray(),"worksheets/_rels/sheet2.xml.rels").contains("mailto:test@example.org"));
+    }
+
+    @Test public void formulaLinkEscapesQuotesWithoutCreatingRelationships() throws Exception {
+        String template=wrap("<table><tr><td sw:value='url'/><td sw:value='total'/></tr></table>");
+        for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            SheetWeave.create().template(template).mode(mode)
+                .bind("url",Cell.link("https://example.org","A\"B"))
+                .bind("total",Cell.formula("SUM(2,3)",5)).writeTo(out);
+            String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+            assertTrue(xml.contains("HYPERLINK(&quot;https://example.org&quot;,&quot;A&quot;&quot;B&quot;)"));
+            assertTrue(xml.contains("<v>A&quot;B</v>"));
+            assertTrue(xml.contains("<f>SUM(2,3)</f>"));
+            assertFalse(xml.contains("<hyperlinks>"));
+        }
+        for (String invalid:Arrays.asList("file:///tmp/doc","javascript:alert(1)","#A0","https://","")) {
+            assertThrows(SheetWeaveException.class,()->Cell.nativeLink(invalid));
+            assertThrows(SheetWeaveException.class,()->Cell.link(invalid));
+        }
+        assertThrows(SheetWeaveException.class,()->Cell.link("https://example.org",
+            String.join("",Collections.nCopies(256,"a"))));
+    }
+
+    @Test public void defaultLinksDoNotConsumeTheNativeLinkBudget() throws Exception {
+        for (ExcelFormat fmt:ExcelFormat.values()) {
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            try (WorkbookWriter book=fmt.writer(out)) {
+                WorkbookWriter.Sheet sheet=book.sheet("Links");
+                Cell link=Cell.link("https://example.org");
+                for (int i=0;i<=65530;i++) sheet.row(link);
+                sheet.row(Cell.nativeLink("https://example.org"));
+            }
+            assertTrue(out.size()>0);
+        }
+    }
 }

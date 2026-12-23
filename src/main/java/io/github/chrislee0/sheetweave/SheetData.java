@@ -39,7 +39,8 @@ abstract class SheetData implements AutoCloseable {
             && declared.bottom==bottom && declared.right==right), "Declared used range differs from written cells");
     }
 
-    @Override public void close() {}
+    NativeLinks links;
+    @Override public void close() { if (links!=null) { links.close(); links=null; } }
 
     private final Styles styles;
 
@@ -77,7 +78,7 @@ abstract class SheetData implements AutoCloseable {
         }
 
         if (value instanceof Number) value = number((Number) value);
-        else if (value != null && !(value instanceof Boolean) && !(value instanceof RichText)) {
+        else if (value != null && !(value instanceof Boolean) && !(value instanceof RichText) && !(value instanceof Formula)) {
             check(value instanceof CharSequence || value instanceof Character || value instanceof Enum,
                     "Unsupported cell value type");
             value = value.toString();
@@ -100,7 +101,7 @@ abstract class SheetData implements AutoCloseable {
         return BigDecimal.valueOf(days + time.toNanoOfDay() / NANOS_PER_DAY).round(PRECISION).stripTrailingZeros();
     }
 
-    private static Number number(Number value) {
+    static Number number(Number value) {
         if (value instanceof Integer || value instanceof Short || value instanceof Byte) return value;
         if (value instanceof Long && value.longValue() > -1000000000000000L
                 && value.longValue() < 1000000000000000L) return value;

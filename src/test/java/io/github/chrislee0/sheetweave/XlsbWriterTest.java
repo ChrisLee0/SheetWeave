@@ -360,4 +360,44 @@ public class XlsbWriterTest {
         List<ByteBuffer> styles=records(parts.get("xl/styles.bin"),0x2f);
         assertEquals(0,styles.get(styles.size()-1).get(13)&16);
     }
+
+    @Test public void binaryFormulasAndLinksHaveSeparateRecords() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (WorkbookWriter book=new XlsbWriter(out)) {
+            book.sheet("Test").row(1,2,Cell.formula("SUM($A$1:B1)",3),
+                Cell.link("https://example.org","View"),Cell.nativeLink("#Test!A1","Jump"),
+                Cell.nativeLink("https://example.org#item","Item"),Cell.formula("B1>A1",true));
+        }
+        Map<String,byte[]> parts=unzip(out.toByteArray());
+        byte[] data=parts.get(SHEET);
+        ByteBuffer num=one(data,9);
+        assertEquals(3,num.getDouble(8),0);
+        assertEquals(2,num.getShort(16));
+        assertEquals(17,num.getInt(18));
+        assertEquals(0x25,num.get(22));
+        assertEquals(0,num.getShort(31));
+        assertEquals(0xc001,num.getShort(33)&0xffff);
+        assertEquals(4,num.getShort(37));
+        assertEquals(1,one(data,10).get(8));
+        ByteBuffer formula=one(data,8);
+        assertEquals("View",text(formula,8));
+        assertEquals(359,formula.getShort(formula.limit()-6));
+        List<ByteBuffer> links=records(data,494);
+        assertEquals(2,links.size());
+        assertEquals("",text(links.get(0),16));
+        assertEquals("'Test'!A1",text(links.get(0),20));
+        assertEquals("rId2",text(links.get(1),16));
+        assertEquals("item",text(links.get(1),28));
+        assertTrue(new String(parts.get("xl/worksheets/_rels/sheet1.bin.rels"),StandardCharsets.UTF_8)
+            .contains("Target='https://example.org'"));
+    }
+
+    @Test public void binaryCompilerRejectsUnsupportedSyntaxBeforeWritingCells() {
+        for (String expression:Arrays.asList("A1+","Unknown(1)","XFE1","A1048577","SUM(A1:)",
+                "SUM()","ROUND(3)","1 2","1e999","'Other'!A1"))
+            assertThrows(SheetWeaveException.class,()->BinaryFormula.encode(new Formula(expression,null)));
+        for (String expression:Arrays.asList("ROUND(A1*B1,2)","SUM(B2:B12)","IF(A2>=1,\"Y\",\"N\")",
+                "HYPERLINK(\"https://example.org/\"&A1,\"Open\")","(3+4)*-2.5%","TRUE"))
+            assertTrue(BinaryFormula.encode(new Formula(expression,null)).size()>0);
+    }
 }

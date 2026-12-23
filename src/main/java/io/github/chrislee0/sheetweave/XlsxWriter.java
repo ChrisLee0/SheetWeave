@@ -80,7 +80,7 @@ public final class XlsxWriter extends WorkbookWriter {
     }
 
     @Override SheetData sheetData() {
-        emit("<worksheet xmlns='"+MAIN+"'>");
+        emit("<worksheet xmlns='"+MAIN+"' xmlns:r='"+REL+"'>");
         return new XmlSheet(styles);
     }
 
@@ -150,6 +150,16 @@ public final class XlsxWriter extends WorkbookWriter {
                         +"</formula1></dataValidation>");
                 }
                 emit("</dataValidations>");
+            }
+            if (links!=null) {
+                emit("<hyperlinks>");
+                links.replay((row,col,id,url,location) -> {
+                    emit("<hyperlink ref='"+ref(row,col)+"'");
+                    if (!id.isEmpty()) emit(" r:id='"+id+"'");
+                    if (!location.isEmpty()) emit(" location='"+escape(location)+"'");
+                    emit("/>");
+                });
+                emit("</hyperlinks>");
             }
             if (!ignored.isEmpty()) {
                 emit("<ignoredErrors>");

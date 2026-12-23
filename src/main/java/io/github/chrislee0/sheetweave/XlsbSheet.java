@@ -57,7 +57,12 @@ final class XlsbSheet extends SheetData {
     }
 
     @Override void cell(int row, int col, Object value, Map<String,String> style, int id) {
-        if (value==null) cellHeader(1,0,col,id); // BrtCellBlank
+        if (value instanceof Formula) {
+            Formula formula=(Formula)value;
+            Biff12 body=BinaryFormula.encode(formula);
+            int type=formula.cached instanceof String ? 8 : formula.cached instanceof Boolean ? 10 : 9;
+            cellHeader(type,body.size(),col,id).take(body);
+        } else if (value==null) cellHeader(1,0,col,id); // BrtCellBlank
         else if (value instanceof Boolean) {
             cellHeader(4,1,col,id).u8((Boolean)value ? 1 : 0);
         } else if (value instanceof Number) {
@@ -111,7 +116,8 @@ final class XlsbSheet extends SheetData {
     }
 
     @Override public void close() {
-        if (deferred!=null) deferred.close();
+        try { super.close(); }
+        finally { if (deferred!=null) deferred.close(); }
     }
 
     @Override void merge(int top, int left, int bottom, int right) {
@@ -161,6 +167,14 @@ final class XlsbSheet extends SheetData {
                 if (out.size()>=32768) out.flush(book.zip);
             }
             out.empty(574);
+        }
+        if (links!=null) {
+            Biff12 body=new Biff12();
+            links.replay((row,col,id,url,location) -> {
+                body.range(row,row,col,col).string(id).string(location).string("").string("");
+                out.record(494,body); // BrtHLink
+                if (out.size()>=32768) out.flush(book.zip);
+            });
         }
         if (!ignored.isEmpty()) {
             out.empty(0x288); // BrtBeginCellIgnoreECs

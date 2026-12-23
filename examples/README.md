@@ -89,3 +89,12 @@ java -cp target/examples:target/classes DropdownReport
 ```
 
 Open `target/dropdown.xlsx` or `target/dropdown.xlsb`. In Orders, only the three status cells are editable under protection. In Entry, the same options apply from B2 through the last Excel row. Type an unknown status to see the error message. The hidden list sheet contains the shared options.
+
+## Formulas and two link representations
+
+```sh
+javac -encoding UTF-8 -cp target/classes -d target/examples examples/LinkReport.java
+java -cp target/examples:target/classes LinkReport
+```
+
+Open `target/links.xlsx` or `target/links.xlsb`. Orders includes calculated totals, native links in column E and default formula links in column F. Info shows internal navigation using rich text and formulas. External destinations are fictional examples.

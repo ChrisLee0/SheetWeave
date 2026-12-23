@@ -17,7 +17,16 @@ final class CellXml {
 
     private static void appendValue(StringBuilder row, String address, Object value, Map<String, String> style, int id) {
         row.append("<c r='").append(address).append("' s='").append(id).append("'");
-        if (value == null) {
+        if (value instanceof Formula) {
+            Formula f=(Formula)value;
+            Object result=f.cached;
+            if (result instanceof String) row.append(" t='str'");
+            if (result instanceof Boolean) row.append(" t='b'");
+            row.append("><f>").append(escape(f.expression)).append("</f>");
+            if (result!=null) row.append("<v>").append(result instanceof Boolean
+                ? ((Boolean)result ? "1" : "0") : escape(result.toString())).append("</v>");
+            row.append("</c>");
+        } else if (value == null) {
             row.append("/>");
         } else if (value instanceof Boolean) {
             row.append(" t='b'><v>").append((Boolean) value ? 1 : 0).append("</v></c>");

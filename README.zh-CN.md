@@ -8,6 +8,7 @@
 
 | 我想做什么 | 从这里开始 |
 |---|---|
+| 公式、公式链接与原生对象链接 | [公式与链接](#links) |
 | 整列下拉框、选项复用与错误消息 | [下拉框](#dropdowns) |
 | 打开密码、工作表锁定与筛选 | [保护与筛选](#protection) |
 | 一次声明表头与字段、隔行配色 | [明细表](#details) |
@@ -619,7 +620,30 @@ Java 可以连续追加，如 `sheet.width(12).widthPixels(100).widthRaw(12)` �
 | `LIST_DATA_VALIDATION` | `listDataValidation` | 列表数据验证 |
 | `CALCULATED_COLUMN` | `calculatedColumn` | 计算列公式不一致 |
 
-这些枚举只写入忽略规则。当前公开 API 没有提供公式或 Excel 结构化表的创建功能。
+这些枚举只写入忽略规则。暂不支持创建 Excel 结构化表。
+
+<a id="links"></a>
+
+## 公式与链接
+
+完整示例见 [LinkReport.java](examples/LinkReport.java)。第一行示例假设从 Orders 表首行开始写。XML 可以用 `<td sw:value="item.link"/>` 或明细列字段绑定同样的 Cell 对象。
+
+```java
+sheet.row(3, 12.5, Cell.formula("A1*B1", 37.5).numberFormat("0.00"));
+sheet.row(Cell.link("https://example.org/orders/42", "View order"));
+sheet.row(Cell.nativeLink("#Orders!A1", RichText.create()
+    .append("Back to ", f -> f.color("black")).append("Orders", f -> f.bold())));
+
+Details<Order> layout = Details.<Order>create()
+    .column("ID", 16, Order::getId)
+    .column("View", 22, o -> Cell.link(o.getUrl(), "View order"));
+```
+
+- `Cell.link(url, label)` 和 `Cell.link(url)` 默认写入 HYPERLINK 公式及显示文本缓存，显式写法为 `Cell.formulaLink`。两者随行写出，不占用原生链接记录。每个字符串字面量限 255 个 UTF-16 代码单元，超长会报错，不自动切换成对象链接。
+- 只有 `Cell.nativeLink` 创建原生对象链接，显示文字可以是 String 或 RichText，整格可点击。每张工作表上限为 65,530 个原生链接。写入器把链接元数据压缩到内存，工作表结束后释放。占用取决于压缩后的地址大小。XLSB 的不同富文本还会占用共享字符串表。
+- 两种方式支持 HTTP(S)、mailto 和 `#Order List!A1` 等工作簿内地址。请按业务要求检查目标地址。大批量导出建议用默认方式，并在目标客户端验证重算和点击。成功生成超过 65,530 个公式不代表所有客户端都能正常使用。
+- `Cell.formula(expression)` 接收可信的 Excel 表达式，开头等号可省略。使用英文函数名和逗号分隔参数。不要拼接不可信文本。普通字符串始终按文本写入。库不执行公式计算，可通过第二个参数传入数字、布尔值或文本作为缓存结果。未传时 XLSX 省略结果，XLSB 用数值 0 占位并请求重算。
+- XLSX 原样写入公式文本，不校验 Excel 公式语法。XLSB 支持同表 A1 引用、范围、数字、字符串、布尔值、算术、比较、拼接，以及 COUNT、IF、SUM、AVERAGE、MIN、MAX、ABS、ROUND、AND、OR、NOT、HYPERLINK。超出子集的语法会报错，暂不支持跨表公式引用。两种格式均支持工作簿内的链接跳转。
 
 <a id="dropdowns"></a>
 

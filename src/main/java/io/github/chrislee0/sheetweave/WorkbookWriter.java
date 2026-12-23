@@ -427,6 +427,7 @@ public abstract class WorkbookWriter implements Closeable {
 
         private void appendCell(int c, Object v, Map<String,String> style, int rows, int cols) {
             int r = index;
+            String target=null;
             if (v instanceof Cell) {
                 Cell cell = (Cell) v;
                 if (style.isEmpty()) style = cell.attributes;
@@ -434,17 +435,24 @@ public abstract class WorkbookWriter implements Closeable {
                     style = new HashMap<>(style);
                     style.putAll(cell.attributes);
                 }
+                target=cell.target;
+                if (target!=null) {
+                    if (data.links==null) data.links=new NativeLinks();
+                    data.links.checkRoom();
+                }
                 v = cell.value;
             }
             framesBefore(c);
             if (rows == 1 && cols == 1) {
                 data.append(r, c, v, style);
+                if (target!=null) data.links.add(r,c,target);
                 return;
             }
             check(mergeCount < 100000, "Too many merged ranges");
             boolean bordered = style.containsKey("border-color") || style.containsKey("border-style");
             Frame frame = bordered ? new Frame(r, c, rows, cols, style) : null;
             data.append(r, c, v, frame == null ? style : frame.at(c));
+            if (target!=null) data.links.add(r,c,target);
             data.include(r + rows - 1, c + cols - 1);
             data.merge(r, c, r + rows - 1, c + cols - 1);
             mergeCount++;
@@ -464,6 +472,14 @@ public abstract class WorkbookWriter implements Closeable {
                 while (!frames.isEmpty()) { index++; flushRow(); }
                 sink.validateRange();
                 sink.finish(mergeCount, ignored);
+                if (sink.links!=null && sink.links.external) {
+                    part("xl/worksheets/_rels/sheet"+names.size()+extension+".rels",RELS);
+                    sink.links.replay((row,col,id,url,location) -> {
+                        if (!url.isEmpty()) emit("<Relationship Id='"+id+"' Type='"+REL
+                            +"/hyperlink' Target='"+escape(url)+"' TargetMode='External'/>");
+                    });
+                    emit("</Relationships>");
+                }
             }
         }
     }
