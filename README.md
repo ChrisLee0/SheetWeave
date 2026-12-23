@@ -6,6 +6,8 @@ Generate Excel `.xlsx` and `.xlsb` reports in Java 8 with no runtime dependencie
 
 **0.1.0-SNAPSHOT · Experimental.** Creates new workbooks only. [Examples](examples/README.md) · [AI guide in Chinese](docs/SheetWeave-AI-Guide.md) · [Architecture](docs/architecture.md) · [Benchmarks](benchmarks/README.md)
 
+[XML and SCSS reference · tags, attributes and selectors](docs/Template-Reference.md)
+
 ## Export a list or cursor
 
 Define columns once. Pass a list or a single-use `Iterable<Order>` as `orders`. See [QuickStart.java](examples/QuickStart.java) for the complete Java 8 program.

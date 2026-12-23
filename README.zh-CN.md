@@ -6,6 +6,8 @@
 
 **0.1.0-SNAPSHOT，实验阶段。** 仅支持新建工作簿。[运行示例](examples/README.md) · [AI 业务代码指南](docs/SheetWeave-AI-Guide.md) · [架构](docs/architecture.md) · [基准测试](benchmarks/README.md)
 
+[XML 与 SCSS 参考手册 · 标签、属性与选择器](docs/Template-Reference.zh-CN.md)
+
 ## 直接导出列表或游标
 
 把表头、宽度、取值方式与格式写在一起。下面的 `orders` 可以是列表，也可以是只能遍历一次的 `Iterable<Order>`。完整程序见 [QuickStart.java](examples/QuickStart.java)。
