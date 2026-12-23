@@ -1,15 +1,17 @@
-import io.github.chrislee0.sheetweave.XlsxWriter;
+import io.github.chrislee0.sheetweave.ExcelFormat;
+import io.github.chrislee0.sheetweave.WorkbookWriter;
 import java.io.*;
 import java.nio.file.*;
 
 /** Run with -Xmx32m. Replace the synthetic iterator with a database cursor. */
 public class StreamingReport {
     public static void main(String[] args) throws IOException {
+        ExcelFormat format=args.length==0 ? ExcelFormat.XLSX : ExcelFormat.valueOf(args[0]);
         Files.createDirectories(Paths.get("target"));
-        try (OutputStream out = Files.newOutputStream(Paths.get("target/large.xlsx"));
-             XlsxWriter book = new XlsxWriter(out)) {
+        try (OutputStream out = Files.newOutputStream(Paths.get("target/large."+format.extension()));
+             WorkbookWriter book = format.writer(out)) {
             int page=0, count=0;
-            XlsxWriter.Sheet sheet=null;
+            WorkbookWriter.Sheet sheet=null;
             java.util.PrimitiveIterator.OfInt ids=java.util.stream.IntStream.range(0, 1000001).iterator();
             while (ids.hasNext()) {
                 if (count % 1000000 == 0) {

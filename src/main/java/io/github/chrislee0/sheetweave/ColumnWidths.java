@@ -17,19 +17,14 @@ final class ColumnWidths {
         return width;
     }
 
-    static void configure(Element element, XlsxWriter.Sheet sheet) {
-        double[] widths = read(element, "widths");
-        if (widths.length > 0) sheet.widthRaw(widths);
-    }
-
     static double header(Element cell) {
-        if (!"th".equals(cell.getLocalName())) return 0;
+        if (!"th".equals(cell.getLocalName()) && !"column".equals(cell.getLocalName())) return 0;
         double[] widths = read(cell, "width");
         return widths.length == 0 ? 0 : widths[0];
     }
 
     // Sheet lists and individual header attributes share the same unit conversion.
-    private static double[] read(Element element, String name) {
+    static double[] read(Element element, String name) {
         double[] result = null;
         for (String unit : new String[]{"", "-pixels", "-raw"}) {
             String key = name + unit;

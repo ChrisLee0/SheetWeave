@@ -2,12 +2,15 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Generate Excel `.xlsx` reports in Java 8 with no runtime dependencies beyond the JDK. Write rows directly when you control the data loop, or describe a report in XML and style it with nested SCSS-like rules. Both APIs use the same forward-only OOXML writer.
+Generate Excel `.xlsx` and `.xlsb` reports in Java 8 with no runtime dependencies beyond the JDK. Write rows directly when you control the data loop, or describe a report in XML and style it with nested SCSS-like rules. Both APIs support both file formats.
 
 **0.1.0-SNAPSHOT · Experimental.** SheetWeave creates new workbooks. It cannot read or edit existing Excel files. When upgrading from the Apache POI implementation, replace uses of `XSSFWorkbook` with `byte[]` from `build()` or stream with `writeTo(out)`. To preserve column widths from earlier native-writer builds, use `widthRaw` or `widths-raw`.
 
 | Task | Guide |
 |---|---|
+| Define headers and fields together, alternate row colors | [Details](#details) |
+| Compose reports and stream side by side | [Components](#components) |
+| Write binary Excel files or stream to HTTP | [XLSB](#xlsb) |
 | Export rows or create multiple sheets | [Java quick start](#java-start) |
 | Combine fixed headers, variable-length details and footers | [Complete template](#template) |
 | Look up tags, bindings and conditions | [Template reference](#grammar) |
@@ -36,7 +39,7 @@ After installing locally, add this dependency to your application's `pom.xml`. O
 </dependency>
 ```
 
-Run the four standalone examples from the repository root. On Windows, use `;` instead of `:` between Java classpath entries.
+Run the six standalone examples from the repository root. On Windows, use `;` instead of `:` between Java classpath entries.
 
 ```bash
 mkdir -p target/examples
@@ -45,14 +48,146 @@ java -cp target/examples:target/classes SalesReport
 java -cp target/examples:target/classes RichReport
 java -cp target/examples:target/classes FormatReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
+java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
+java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
+java -cp target/examples:target/classes:examples DeliveryReport XLSX
 ```
 
 | Program | Output | Features |
 |---|---|---|
-| [SalesReport.java](examples/SalesReport.java) | `target/sales.xlsx` | [Template](src/test/resources/sales.sw.xml), [stylesheet](src/test/resources/sales.scss), merged headers |
+| [SalesReport.java](examples/SalesReport.java) | `target/sales.xlsx` | [Template](examples/sales/sales.sw.xml), [stylesheet](examples/sales/sales.scss), merged headers |
 | [RichReport.java](examples/RichReport.java) | `target/rich.xlsx` | Text runs, custom properties, error checks |
 | [FormatReport.java](examples/FormatReport.java) | `target/formats.xlsx` | Decimals, dates, millisecond timestamps |
-| [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` | 1,000,001 records split across two sheets |
+| [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` or `target/large.xlsb` | 1,000,001 records split across two sheets |
+| [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` and `comparison.xlsb` | [Parallel tables](examples/components/Report.sw.xml), component schema and unequal inputs |
+| [DeliveryReport.java](examples/DeliveryReport.java) | `Delivery-Report.xlsx` / `Delivery-Report.xlsb` | [Two sheets](examples/delivery/Report.sw.xml), merged title, warehouse totals and 18 striped detail columns |
+
+<a id="details"></a>
+
+## Detail tables and alternating colors
+
+Place `sw:details` inside a sheet, component or lane. Move a single `sw:column` to reorder the header, field, width and format together. See the [18-column layout](examples/delivery/Details.sw.xml) and [Java source](examples/DeliveryReport.java).
+
+```xml
+<sw:details data="records" header-height="28" row-height="22"
+            odd-background="#E6F3FF" even-background="white"
+            odd-color="navy" even-color="black">
+  <sw:column header="ID" field="id" width="12" align="center"/>
+  <sw:column header="Owner" field="owner.name" width="24"/>
+  <sw:column header="Due Date" field="due" width="16" align="center" format="yyyy-mm-dd"/>
+  <sw:column header="Amount" field="amount" width="18" align="right" format="#,##0.00"/>
+</sw:details>
+```
+
+- `data` resolves to an array or `Iterable`. Fields are relative to each Map or JavaBean and support nested paths. An empty source still produces a header. Supply typed dates and numbers. Formats affect display only.
+- Choose one of `width`, `width-pixels` or `width-raw` per column. Styles use the existing `table thead tr th` and `table tbody tr td` selectors. Set `header-class` for the header and `class` for the body. Explicit `align` and `format` override body styles.
+- All four color attributes are optional. Set only `odd-background` to keep the other colors from the stylesheet. Band colors override base colors and explicit `Cell` attributes win. Each table starts with an odd body row.
+- Regular `<table>` accepts the same color attributes. Only emitted body rows with a `td` advance the counter. Filters, headers and footers do not affect parity. Use regular tables for complex headers, merges or filtering.
+- Java callers can use method references. `center()`, `align(...)` and `format(...)` configure the last declared column. `rows(...)` snapshots the layout and opens the iterator lazily.
+
+```java
+Details<Order> layout = Details.<Order>create()
+    .column("ID", 12, Order::getId).center()
+    .column("Owner", 24, o -> o.getOwner().getName())
+    .column("Due Date", 16, Order::getDue).center().format("yyyy-mm-dd")
+    .column("Amount", 18, Order::getAmount).align("right").format("#,##0.00")
+    .backgrounds("#E6F3FF", "white")
+    .foregrounds("navy", "black");
+
+sheet.freezeTopRow().blocks(layout.rows(orders));
+```
+
+<a id="components"></a>
+
+## Components and horizontal layout
+
+Blocks stack vertically by default. Group them in `sw:horizontal` to align them at the top and reserve columns with `sw:lane`. Here the left side uses A and B, C stays empty and the right side uses D and E. The footer follows the taller side.
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave" xmlns:ui="urn:components">
+  <sw:sheet name="Compare">
+    <sw:text span="5">Comparison</sw:text>
+    <sw:horizontal gap="1">
+      <sw:lane columns="2"><ui:List label="Current" data="{left}"/></sw:lane>
+      <sw:lane columns="2"><ui:List label="Previous" data="{right}"/></sw:lane>
+    </sw:horizontal>
+    <sw:text>End</sw:text>
+  </sw:sheet>
+</sw:workbook>
+```
+
+Save the template as `compare.sw.xml` on the classpath. Include [List.sw.xml](examples/components/List.sw.xml) and [List.scss](examples/components/List.scss) under `components/` on that classpath. Each source may be an array or an `Iterable`.
+
+```java
+SheetWeave builder = SheetWeave.create()
+    .componentResource("List", "components/List.sw.xml", "components/List.scss")
+    .templateResource("compare.sw.xml");
+CompiledTemplate report = builder.compile();
+
+report.render().mode(SheetWeave.Mode.STREAMING).format(ExcelFormat.XLSB)
+    .bind("left", leftCursor).bind("right", rightCursor).writeTo(output);
+```
+
+- **Reuse.** `compile()` validates XML and compiles dependencies, expressions and styles without opening cursors. Share the plan across threads and use a fresh `render()` for each export. Set bindings, document properties, format and mode on that new builder. Shared callbacks must be thread safe. For standalone templates use `SheetWeave.compile("report.sw.xml")`.
+- **Props.** Register strings with `.component("List", xml, scss)`. Inside `sw:component`, declare `<sw:prop name="label" type="String" required="true"/>` under `sw:props`. Types include String, Integer, Boolean, LocalDate, Iterable and Object. Optional props accept a literal `default`. Use plain attribute values for literals and `{path}` for dynamic bindings checked during rendering. A title can use `sw:span="columns"` for dynamic width.
+- **Scope.** Components see props and root bindings via `context.name`. Styles are local. See [Section.sw.xml](examples/components/Section.sw.xml) and [Report.sw.xml](examples/components/Report.sw.xml). Direct child blocks fill `<sw:slot/>`. A `<sw:fill name="footer">` supplies a named slot. Slot contents retain the caller’s variables and styles. Nested calls are supported. Duplicate slots, unknown props and dependency cycles fail compilation.
+- **Layout.** `columns` reserves physical columns. `gap` counts blank columns and defaults to zero. Lanes can contain nested layouts. The tallest requested row height wins. Rowspans count toward lane height. Overflow fails and column widths remain sheet-wide. Each active lane contributes at most one visible row per round. Filters may consume multiple source records. Short lanes leave blank space. Use distinct one-shot inputs and close cursors yourself. Ensure your JDBC driver supports simultaneous results or use separate connections.
+- **Editor support.** The example writes `builder.componentSchema()` and the core XSD to `target/schema/`. Reference both in `xsi:schemaLocation` and regenerate after changing registrations. Runtime validation works offline from the registry.
+- **Java components.** Register `.component("Footer", (data, context) -> Collections.singletonList(new Object[]{"Source", data}).iterator())` and call `<ui:Footer data="{source}"/>`. Supply a fresh lazy iterator per call. Cells accept `Cell`, `RichText` or ordinary values.
+
+### Composition in Java
+
+Append blocks to a `WorkbookWriter.Sheet` with `Iterable<Object[]>` inputs.
+
+```java
+sheet.blocks(
+    RowBlock.row("Comparison"),
+    RowBlock.horizontal(1,
+        RowBlock.lane(2, RowBlock.rows(leftRows)),
+        RowBlock.lane(2, RowBlock.rows(rightRows))),
+    RowBlock.row("End")
+);
+```
+
+<a id="xlsb"></a>
+
+## Writing XLSB
+
+XLSX is the default. Select `.format(ExcelFormat.XLSB)` with the same XML template, styles and bindings. Set the filename and response type to match. The `orders` argument can be a one-pass database cursor.
+
+```java
+ExcelFormat format = ExcelFormat.XLSB;
+response.setContentType(format.contentType());
+response.setHeader("Content-Disposition", "attachment; filename=orders." + format.extension());
+SheetWeave.create()
+    .format(format)
+    .mode(SheetWeave.Mode.STREAMING)
+    .templateResource("sales.sw.xml")
+    .stylesheetResource("sales.scss")
+    .bind("orders", orders)
+    .bind("showNote", false)
+    .writeTo(response.getOutputStream());
+```
+
+For direct Java output, supply an `Iterable<String> ids` and an `OutputStream output`. The loop can start without a row count.
+
+```java
+try (XlsbWriter book = new XlsbWriter(output)) {
+    WorkbookWriter.Sheet sheet = book.sheet("Orders").freezeTopRow()
+        .header(Header.of("ID", 16), Header.of("Status", 20));
+    for (String id : ids) sheet.row(id, "Open");
+    sheet.ignoreErrors("A2:A1048576", IgnoredError.NUMBER_STORED_AS_TEXT);
+}
+```
+
+To select a format at runtime, use `try (WorkbookWriter book = format.writer(output))`. Both writers support multiple sheets, merged borders, RGB and CSS colors, rich text, panes, widths, gridlines, ignored errors, document properties and number and date formats. Existing `XlsxWriter.Sheet` variable declarations still compile. Change explicit nested class imports to `WorkbookWriter.Sheet` and recompile when upgrading.
+
+**Choosing a delivery mode**
+
+- `STREAMING` and `new XlsbWriter(output)` consume the source once and send compressed chunks without temporary files. The ZIP is complete when the writer closes. File sizes depend on the data.
+- Some readers, including Calamine, require worksheet dimensions up front. Large direct streams omit the optional `BrtWsDim` when the bounds are unknown. If known, call `sheet.usedRange("A1:B1001")` before any rows or use `<sw:sheet name="Orders" used-range="A1:B1001">`. Include headers, merged spans and footers. A mismatch fails at sheet completion.
+- For unknown bounds and readers requiring dimensions, use `TEMP_FILE`, `stage()`, or for small reports, `MEMORY` or `build()`. The template writer buffers compressed rows to determine exact bounds in one pass over the input. Large staged sheets can use one additional compressed row file in the same directory. Cleanup runs on success and failure.
+- Ordinary strings are inline. XLSB keeps distinct rich text and font combinations in a shared string table. For millions of unique rich strings, prefer XLSX or use cell styles for uniform text. XLSB font names and format codes are limited to 31 and 255 UTF-16 units respectively. Raw column widths round up to the nearest 1/256.
 
 <a id="java-start"></a>
 
@@ -244,7 +379,7 @@ Declare `xmlns:sw="urn:sheetweave"` on the workbook. Table elements and `span` u
 |---|---|---|
 | `sw:workbook` | Document | At least one sheet |
 | `sw:property` | Workbook, before sheets | Required `name` and `value` for a string document property |
-| `sw:sheet` | Workbook | Required `name`, optional `widths`, `widths-pixels` or `widths-raw`, `freeze-cols`, `freeze-rows` and `show-grid-lines` |
+| `sw:sheet` | Workbook | Required `name`, optional `widths`, `widths-pixels` or `widths-raw`, `freeze-cols`, `freeze-rows`, `used-range` and `show-grid-lines` |
 | `sw:ignore-error` | Sheet | Required `range` and `type`. Consumes no row |
 | `sw:text` | Sheet | One row with optional `span`, `height`, `sw:if`, `sw:value` and `format` |
 | `sw:spacer` | Sheet | `rows` defaults to 1. Supports `sw:if` |
@@ -366,7 +501,7 @@ Bind a `RichText` with `bind("status", status)` and `<td sw:value="status"/>`, o
 <td>Overdue <span class="warn"><sw:out value="item.days"/> days</span>, please review</td>
 ```
 
-Nested spans support font family, size, bold, italic and text color. Background, alignment and number format apply to the cell. All output modes write inline runs without a workbook-wide shared string table.
+Nested spans support font family, size, bold, italic and text color. Background, alignment and number format apply to the cell. XLSX writes inline runs in all modes. [XLSB](#xlsb) shares rich strings across the workbook.
 
 <a id="format"></a>
 
@@ -401,7 +536,7 @@ sheet.row(
 ## 7. Sheet settings and document properties
 
 ```java
-book.property("Department", "Finance");
+book.property("Warehouse", "Finance");
 XlsxWriter.Sheet sheet = book.sheet("Details")
     .width(16, 24, 18)
     .freeze(1, 2)
@@ -488,7 +623,7 @@ These flags control Excel indicators only. They do not fix data or suppress Java
 |---|---|---|
 | `MEMORY` (default) | After generation | Compressed bytes and possible copies on heap. Suitable for small attachments |
 | `STREAMING` | During generation, subject to buffering | No engine temp files. Suitable for direct file or HTTP output |
-| `TEMP_FILE` | After successful staging | Disk space for one compressed file. Generation failures leave the destination untouched |
+| `TEMP_FILE` | After successful staging | Disk space for the compressed file and possible XLSB row staging. Generation failures leave the destination untouched |
 
 Use these alternatives independently. Obtain a fresh one-pass source for each export.
 
@@ -529,7 +664,7 @@ try (TempWorkbook file = TempWorkbook.generate(dir, stream -> {
 
 ### Cleanup and recovery
 
-- The default is the JVM temp directory. Missing custom directories are created. Each export uses a unique `sheetweave-*.xlsx.part` file. Restrict directory access and budget disk space for concurrent exports.
+- The default is the JVM temp directory. Missing custom directories are created. Temporary files use unique `sheetweave-*.xlsx.part` or `sheetweave-*.xlsb.part` names. Restrict directory access and budget disk space for concurrent exports.
 - `TEMP_FILE` with `writeTo` attempts deletion after successful or failed copying. An exception during generation, including cancellation, triggers cleanup. Close handles returned by `stage()` and `generate()` yourself.
 - Deletion failures are logged and propagated. Inspect `getSuppressed()` when another error is primary. Interrupting a thread alone does not guarantee prompt cancellation.
 - A process crash can leave files behind. Run recovery **only at startup in a private directory with no active users**. It checks modification times and cannot detect live exports. Give each instance a separate directory. Avoid sweeping a shared system temp directory.

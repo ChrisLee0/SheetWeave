@@ -1,0 +1,139 @@
+package io.github.chrislee0.sheetweave;
+
+import java.io.*;
+import java.util.Map;
+import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
+
+/** MS-XLSB 2.1.7.62 and 2.2.1. BrtWsDim is optional, so no row count or seek is needed. */
+final class XlsbSheet extends SheetData {
+    private final XlsbWriter book;
+    private final boolean selected;
+    private final Biff12 out = new Biff12();
+    private final Biff12 cells = new Biff12();
+    private final Biff12 merges = new Biff12();
+    private final int[] first = new int[16], last = new int[16];
+    private int spans;
+    private OutputStream destination;
+    private DeferredRows deferred;
+
+    XlsbSheet(XlsbWriter book, Styles styles, boolean selected) {
+        super(styles);
+        this.book = book;
+        this.selected = selected;
+    }
+
+    @Override void start(boolean gridlines, int x, int y, Map<Integer,Double> columns) {
+        out.empty(0x85); // BrtBeginWsViews
+        int flags = 0x398 | (gridlines ? 4 : 0) | (selected ? 64 : 0);
+        out.header(0x89,30).u16(flags).u32(0).u32(0).u32(0).u32(64)
+            .u16(100).u16(0).u16(0).u16(0).u32(0);
+        if (x+y>0) {
+            int pane = x==0 ? 2 : y==0 ? 1 : 0;
+            out.header(0x97,29).real(x).real(y).u32(y).u32(x).u32(pane).u8(2); // BrtPane
+        }
+        out.empty(0x8a);
+        out.empty(0x86);
+        if (!columns.isEmpty()) {
+            out.empty(0x186); // BrtBeginColInfos
+            columns.forEach((i,w) -> out.header(0x3c,18).u32(i-1).u32(i-1)
+                .u32((int)Math.ceil(w*256)).u32(0).u16(2));
+            out.empty(0x187);
+        }
+        out.empty(0x91); // BrtBeginSheetData
+    }
+
+    private Biff12 cellHeader(int type, int length, int col, int id) {
+        // Each BrtColSpan must describe a single occupied block of 1024 columns.
+        if (spans==0 || last[spans-1]/1024!=col/1024) first[spans++]=col;
+        last[spans-1]=col;
+        return cells.header(type,8+length).u32(col).u32(id);
+    }
+
+    @Override void cell(int row, int col, Object value, Map<String,String> style, int id) {
+        if (value==null) cellHeader(1,0,col,id); // BrtCellBlank
+        else if (value instanceof Boolean) {
+            cellHeader(4,1,col,id).u8((Boolean)value ? 1 : 0);
+        } else if (value instanceof Number) {
+            double d=((Number)value).doubleValue();
+            // Signed 30-bit integers fit in a compact BrtCellRk. Otherwise use BrtCellReal.
+            if (d==(int)d && d>=-536870912 && d<=536870911)
+                cellHeader(2,4,col,id).u32(((int)d << 2) | 2);
+            else cellHeader(5,8,col,id).real(d);
+        } else if (value instanceof RichText) {
+            int index=book.richString((RichText)value, style);
+            cellHeader(7,4,col,id).u32(index); // BrtCellIsst
+        } else {
+            String text=(String)value;
+            Biff12.validate(text);
+            cellHeader(6,4+2*text.length(),col,id).string(text); // BrtCellSt
+        }
+    }
+
+    @Override void row(int index, int height) {
+        check(height<=409, "XLSB row height exceeds 409 points");
+        out.header(0,17+8*spans).u32(index).u32(0).u16(height==0 ? 300 : height*20)
+            .u8(0).u8(height==0 ? 0 : 0x20).u8(0).u32(spans); // BrtRowHdr
+        for (int i=0;i<spans;i++) out.u32(first[i]).u32(last[i]);
+        spans=0;
+        if (out.size()+cells.size()<32768) {
+            out.take(cells);
+            return;
+        }
+        if (destination==null) {
+            if (declared!=null || book.mode==SheetWeave.Mode.STREAMING) {
+                begin(false);
+                destination=book.zip;
+            } else {
+                if (deferred!=null) throw new IllegalStateException("Failed to open XLSB row storage");
+                deferred=new DeferredRows();
+                destination=deferred.open(book.mode, book.tempDirectory);
+            }
+        }
+        out.flush(destination);
+        cells.flush(destination);
+    }
+
+    // Place dimensions before the views and rows. Never guess a cursor's final bounds.
+    private void begin(boolean complete) {
+        Biff12 prefix=new Biff12();
+        prefix.empty(0x81); // BrtBeginSheet
+        if (complete) prefix.header(0x94,16).range(top,bottom,left,right);
+        else if (declared!=null)
+            prefix.header(0x94,16).range(declared.top,declared.bottom,declared.left,declared.right);
+        prefix.flush(book.zip);
+    }
+
+    @Override public void close() {
+        if (deferred!=null) deferred.close();
+    }
+
+    @Override void merge(int top, int left, int bottom, int right) {
+        merges.header(0xb0,16).range(top,bottom,left,right);
+    }
+
+    @Override void finish(int mergeCount, Map<String,WorkbookWriter.Range> ignored) {
+        if (destination!=book.zip) {
+            begin(true);
+            if (deferred!=null) deferred.replay(book.zip);
+        }
+        out.empty(0x92); // BrtEndSheetData
+        if (mergeCount>0) {
+            out.count(0xb1,mergeCount);
+            out.flush(book.zip);
+            merges.flush(book.zip);
+            out.empty(0xb2);
+        }
+        if (!ignored.isEmpty()) {
+            out.empty(0x288); // BrtBeginCellIgnoreECs
+            for (WorkbookWriter.Range range : ignored.values()) {
+                int flags=0;
+                for (IgnoredError error : range.checks) flags |= error.mask;
+                out.header(0x289,24).u32(flags).u32(1).range(range.top,range.bottom,range.left,range.right);
+                if (out.size()>=32768) out.flush(book.zip);
+            }
+            out.empty(0x28a);
+        }
+        out.empty(0x82);
+        out.flush(book.zip);
+    }
+}
