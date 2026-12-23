@@ -22,6 +22,10 @@ The Java row API and the XML template API both write through `WorkbookWriter.She
 
 `RowFlow.Plan` opens a fresh cursor per invocation. Preparation registers column widths before output. Java factories and table iterators open lazily. A sequence advances through one block at a time. A horizontal cursor asks each active lane for one output row from left to right, removes exhausted lanes, and returns the maximum requested height. `TablePlan` owns immutable instructions and creates independent placement and loop state for each invocation. Trailing rowspans keep their lane active. Java `RowBlock` uses the same scheduler. No rows are collected to measure component height.
 
+## Fixed-column detail streams
+
+`Details` lowers XML column definitions and Java getters to the same cursor. It registers widths before output, emits the header once, and reads each record directly. Fixed columns bypass span placement and loop scope maps. `RowBands` resolves the two palettes during plan construction. The cursor selects a style list once per visible body row. The general table path advances parity only on emitted data rows, independently of loop indices and neighboring lanes. Workbook style IDs remain local to each export.
+
 ## Grid and row lifetime
 
 A sheet has one column grid. `ColumnWidths` converts raw units, display characters and pixels. `TableLayout` stores the exclusive end row of each occupied column. Both header width discovery and actual placement call the same span and overlap checks. Width discovery stops at the last static width declaration and never advances a cursor.

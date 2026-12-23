@@ -44,26 +44,10 @@ public final class SlaReport {
         total.put("inSla", in);
         total.put("outSla", out);
         plan.render().format(format).mode(SheetWeave.Mode.STREAMING)
-            .bind("departments", striped(departments))
+            .bind("departments", departments)
             .bind("total", total)
-            .bind("records", striped(details))
+            .bind("records", details)
             .writeTo(output);
-    }
-
-    // Apply only the fill here. XML and SCSS keep control of alignment, data types and number formats.
-    private static Iterable<Map<String,Object>> striped(Iterable<Map<String,Object>> source) {
-        return () -> new Iterator<Map<String,Object>>() {
-            private final Iterator<Map<String,Object>> rows = source.iterator();
-            private int index;
-            public boolean hasNext() { return rows.hasNext(); }
-            public Map<String,Object> next() {
-                String fill = (index++ % 2 == 0) ? "#E6F3FF" : "white";
-                Map<String,Object> styled = new HashMap<>();
-                rows.next().forEach((key, value) ->
-                    styled.put(key, Cell.of(value).attribute("background-color", fill)));
-                return styled;
-            }
-        };
     }
 
     // Reproducible sample. Production callers should query the summary before opening the detail cursor.
@@ -110,7 +94,8 @@ public final class SlaReport {
     }
 
     public static void main(String[] args) throws IOException {
-        int count = 72;
+        int count = args.length < 2 ? 72 : Integer.parseInt(args[1]);
+        if (count < 0 || count > 1048575) throw new IllegalArgumentException("Expected 0..1048575 detail rows");
         Map<String,Department> grouped = new LinkedHashMap<>();
         for (int i = 0; i < count; i++) {
             Map<String,Object> row = example(i);

@@ -14,14 +14,15 @@ final class TablePlan implements Plan {
     private final List<Row> rows=new ArrayList<>();
 
     TablePlan(Element table, StyleNode parent, Stylesheet styles) {
-        collect(table,parent,styles,m -> true);
+        collect(table,parent,styles,m -> true,RowBands.read(table));
     }
 
-    private void collect(Element container, StyleNode parent, Stylesheet styles, Predicate<Map<String,Object>> visible) {
+    private void collect(Element container, StyleNode parent, Stylesheet styles, Predicate<Map<String,Object>> visible, RowBands bands) {
         StyleNode section=StyleNode.from(container,parent);
+        boolean body="tbody".equals(container.getLocalName()) || "table".equals(container.getLocalName());
         for (Element child : children(container)) {
-            if ("tr".equals(child.getLocalName())) rows.add(new Row(child,section,styles,visible));
-            else collect(child,section,styles,visible.and(condition(child)));
+            if ("tr".equals(child.getLocalName())) rows.add(new Row(child,section,styles,visible,body ? bands : null));
+            else collect(child,section,styles,visible.and(condition(child)),bands);
         }
     }
 
@@ -31,9 +32,10 @@ final class TablePlan implements Plan {
         final String alias, variable;
         final Expressions.Value source;
         final int height;
-        boolean widths;
+        boolean widths, body;
+        final List<Map<String,String>> odd=new ArrayList<>(), even=new ArrayList<>();
 
-        Row(Element row, StyleNode parent, Stylesheet styles, Predicate<Map<String,Object>> section) {
+        Row(Element row, StyleNode parent, Stylesheet styles, Predicate<Map<String,Object>> section, RowBands bands) {
             StyleNode node=StyleNode.from(row,parent);
             height=integer(row,"height",0);
             alias=row.getAttributeNS(NS,"index");
@@ -54,6 +56,10 @@ final class TablePlan implements Plan {
                 TemplateCell cell=new TemplateCell(element,node,styles);
                 cells.add(cell);
                 widths|=cell.width!=0;
+                boolean stripe=bands!=null && "td".equals(element.getLocalName());
+                body|=stripe;
+                odd.add(stripe ? bands.apply(cell.style,true) : cell.style);
+                even.add(stripe ? bands.apply(cell.style,false) : cell.style);
             }
         }
     }
@@ -80,7 +86,7 @@ final class TablePlan implements Plan {
         }
         layout.reset(0);
         return new Cursor() {
-            int position, physical, index;
+            int position, physical, index, emitted;
             Iterator<?> iterator;
             Map<String,Object> local, state;
 
@@ -93,7 +99,6 @@ final class TablePlan implements Plan {
                     }
                     if (iterator==null) {
                         Object data=row.source.get(scope.values);
-                        check(data!=null,"Loop source is null");
                         iterator=items(data).iterator();
                         local=new HashMap<>(scope.values);
                         index=0;
@@ -124,15 +129,19 @@ final class TablePlan implements Plan {
 
             private boolean write(Line line, Row row, Map<String,Object> values) {
                 layout.beginRow(physical++);
-                for (TemplateCell cell : row.cells)
-                    lane.write(line,layout.place(cell),cell,cell.columns,values);
+                List<Map<String,String>> styles=row.body && (emitted++ & 1)!=0 ? row.even : row.odd;
+                for (int i=0;i<row.cells.size();i++) {
+                    TemplateCell cell=row.cells.get(i);
+                    lane.write(line,layout.place(cell),cell,cell.columns,values,styles.get(i));
+                }
                 line.height(row.height);
                 return true;
             }
         };
     }
 
-    private static Iterable<?> items(Object source) {
+    static Iterable<?> items(Object source) {
+        check(source!=null,"Loop source is null");
         if (source instanceof Iterable) return (Iterable<?>) source;
         if (source instanceof Object[]) return Arrays.asList((Object[]) source);
         if (!source.getClass().isArray()) throw new SheetWeaveException("Loop source must be Iterable or array");

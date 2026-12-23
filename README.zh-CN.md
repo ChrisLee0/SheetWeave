@@ -8,6 +8,7 @@
 
 | 我想做什么 | 从这里开始 |
 |---|---|
+| 一次声明表头与字段、隔行配色 | [明细表](#details) |
 | 纵向组合、横向协同、组件参数与插槽 | [组件](#components) |
 | 生成二进制 Excel 或直接下载 | [XLSB](#xlsb) |
 | 几行代码导出列表、多张工作表 | [Java 快速开始](#java-start) |
@@ -60,6 +61,41 @@ java -cp target/examples:target/classes:examples SlaReport XLSX
 | [StreamingReport.java](examples/StreamingReport.java) | `large.xlsx` 或 `large.xlsb` | 1,000,001 条明细，手动换表 |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` 和 `comparison.xlsb` | [并排报表](examples/components/Report.sw.xml)、组件 XSD、不同长度的数据源 |
 | [SlaReport.java](examples/SlaReport.java) | `SLA-Report.xlsx` / `SLA-Report.xlsb` | [双表模板](examples/sla/Report.sw.xml)、跨行标题、部门汇总与 18 列交替底色明细 |
+
+<a id="details"></a>
+
+## 明细表与隔行配色
+
+在工作表、组件或分栏里放入 `sw:details`。每列的标题、字段、宽度和格式只写一次。调换列的顺序时只需移动对应的 `sw:column`。完整示例见 [18 列明细](examples/sla/Details.sw.xml) 和 [Java 数据源](examples/SlaReport.java)。
+
+```xml
+<sw:details data="records" header-height="28" row-height="22"
+            odd-background="#E6F3FF" even-background="white"
+            odd-color="navy" even-color="black">
+  <sw:column header="ID" field="id" width="12" align="center"/>
+  <sw:column header="Owner" field="owner.name" width="24"/>
+  <sw:column header="Due Date" field="due" width="16" align="center" format="yyyy-mm-dd"/>
+  <sw:column header="Amount" field="amount" width="18" align="right" format="#,##0.00"/>
+</sw:details>
+```
+
+- `data` 是指向数组或 `Iterable` 的表达式。每个字段从当前 Map 或 JavaBean 读取，支持嵌套路径。空数据源仍输出表头。绑定日期或数字本身，`format` 只改变显示方式。
+- 宽度可选 `width`、`width-pixels` 或 `width-raw` 之一。样式选择器沿用 `table thead tr th` 和 `table tbody tr td`。`header-class` 设置表头样式类，`class` 设置正文样式类，`align` 和 `format` 覆盖正文样式中的对应设置。
+- 四个配色属性都可省略，也可以只设 `odd-background`。未指定的颜色沿用样式表，隔行设置覆盖相应的基础颜色，显式 `Cell` 属性优先。每个表独立从奇数行开始。
+- 普通 `<table>` 也支持这四个属性。只有实际输出且含 `td` 的正文行参与计数，过滤掉的行、表头和表尾不计。需要多层表头、合并或行过滤时使用普通表格。
+- 纯 Java 可通过方法引用定义取值逻辑。`center()`、`align(...)` 和 `format(...)` 设置最近声明的一列。`rows(...)` 固定当前配置，开始输出时才打开迭代器。
+
+```java
+Details<Order> layout = Details.<Order>create()
+    .column("ID", 12, Order::getId).center()
+    .column("Owner", 24, o -> o.getOwner().getName())
+    .column("Due Date", 16, Order::getDue).center().format("yyyy-mm-dd")
+    .column("Amount", 18, Order::getAmount).align("right").format("#,##0.00")
+    .backgrounds("#E6F3FF", "white")
+    .foregrounds("navy", "black");
+
+sheet.freezeTopRow().blocks(layout.rows(orders));
+```
 
 <a id="components"></a>
 

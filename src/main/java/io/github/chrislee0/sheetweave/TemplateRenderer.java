@@ -154,6 +154,7 @@ final class TemplateRenderer {
                         public boolean next(Line line) { return remaining-- > 0; }
                     };
                 case "text": return text(e,parent,styles);
+                case "details": return Details.compile(e,parent,styles);
                 case "table": return new TablePlan(e,parent,styles);
                 default: throw new SheetWeaveException("Unsupported block "+e.getNodeName());
             }
@@ -171,7 +172,7 @@ final class TemplateRenderer {
                     boolean written;
                     public boolean next(Line line) {
                         if (written) return false;
-                        lane.write(line,0,cell,width,scope.values);
+                        lane.write(line,0,cell,width,scope.values,cell.style);
                         line.height(height);
                         written=true;
                         return true;

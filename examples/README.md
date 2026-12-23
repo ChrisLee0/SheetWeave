@@ -56,8 +56,14 @@ For a database export, reuse the compiled plan, query grouped counts before open
 cursor and pass both to `SlaReport.write`. Use the same snapshot, filters and counting unit for
 both queries. Keep the cursor and its transaction open until writing completes. The caller closes
 the cursor and destination. Only the six grouped rows are materialized in this demonstration.
-The detail source is consumed once. The `striped` iterator sets the fill on each cell as rows arrive.
-It preserves numbers and dates. Short text uses the explicit `center` class so its alignment
-stays consistent even when a value changes length. Add new fields in both the header and body
-of Details and supply matching map keys. The example supports up to 1,048,575 detail rows
-plus its header. Partition larger exports before rendering.
+The detail source is consumed once. Change one `sw:column` in [Details.sw.xml](sla/Details.sw.xml)
+to add, remove or move a column. The header, field, width and formatting travel together.
+Both the summary table and details use precomputed odd and even colors. Dates and numbers
+remain typed. For a large synthetic run use the optional second argument. This overwrites
+the example output, so run it in a scratch build directory.
+
+```sh
+java -Xmx32m -cp target/examples:target/classes:examples SlaReport XLSB 1000000
+```
+
+The example supports up to 1,048,575 detail rows plus its header. Partition larger exports before rendering.

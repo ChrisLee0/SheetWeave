@@ -8,6 +8,7 @@ Generate Excel `.xlsx` and `.xlsb` reports in Java 8 with no runtime dependencie
 
 | Task | Guide |
 |---|---|
+| Define headers and fields together, alternate row colors | [Details](#details) |
 | Compose reports and stream side by side | [Components](#components) |
 | Write binary Excel files or stream to HTTP | [XLSB](#xlsb) |
 | Export rows or create multiple sheets | [Java quick start](#java-start) |
@@ -60,6 +61,41 @@ java -cp target/examples:target/classes:examples SlaReport XLSX
 | [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` or `target/large.xlsb` | 1,000,001 records split across two sheets |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` and `comparison.xlsb` | [Parallel tables](examples/components/Report.sw.xml), component schema and unequal inputs |
 | [SlaReport.java](examples/SlaReport.java) | `SLA-Report.xlsx` / `SLA-Report.xlsb` | [Two sheets](examples/sla/Report.sw.xml), merged title, department totals and 18 striped detail columns |
+
+<a id="details"></a>
+
+## Detail tables and alternating colors
+
+Place `sw:details` inside a sheet, component or lane. Move a single `sw:column` to reorder the header, field, width and format together. See the [18-column layout](examples/sla/Details.sw.xml) and [Java source](examples/SlaReport.java).
+
+```xml
+<sw:details data="records" header-height="28" row-height="22"
+            odd-background="#E6F3FF" even-background="white"
+            odd-color="navy" even-color="black">
+  <sw:column header="ID" field="id" width="12" align="center"/>
+  <sw:column header="Owner" field="owner.name" width="24"/>
+  <sw:column header="Due Date" field="due" width="16" align="center" format="yyyy-mm-dd"/>
+  <sw:column header="Amount" field="amount" width="18" align="right" format="#,##0.00"/>
+</sw:details>
+```
+
+- `data` resolves to an array or `Iterable`. Fields are relative to each Map or JavaBean and support nested paths. An empty source still produces a header. Supply typed dates and numbers. Formats affect display only.
+- Choose one of `width`, `width-pixels` or `width-raw` per column. Styles use the existing `table thead tr th` and `table tbody tr td` selectors. Set `header-class` for the header and `class` for the body. Explicit `align` and `format` override body styles.
+- All four color attributes are optional. Set only `odd-background` to keep the other colors from the stylesheet. Band colors override base colors and explicit `Cell` attributes win. Each table starts with an odd body row.
+- Regular `<table>` accepts the same color attributes. Only emitted body rows with a `td` advance the counter. Filters, headers and footers do not affect parity. Use regular tables for complex headers, merges or filtering.
+- Java callers can use method references. `center()`, `align(...)` and `format(...)` configure the last declared column. `rows(...)` snapshots the layout and opens the iterator lazily.
+
+```java
+Details<Order> layout = Details.<Order>create()
+    .column("ID", 12, Order::getId).center()
+    .column("Owner", 24, o -> o.getOwner().getName())
+    .column("Due Date", 16, Order::getDue).center().format("yyyy-mm-dd")
+    .column("Amount", 18, Order::getAmount).align("right").format("#,##0.00")
+    .backgrounds("#E6F3FF", "white")
+    .foregrounds("navy", "black");
+
+sheet.freezeTopRow().blocks(layout.rows(orders));
+```
 
 <a id="components"></a>
 

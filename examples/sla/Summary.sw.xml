@@ -4,7 +4,7 @@
     <sw:prop name="departments" type="Iterable" required="true"/>
     <sw:prop name="total" type="Object" required="true"/>
   </sw:props>
-  <table>
+  <table odd-background="#E6F3FF" even-background="white">
     <thead>
       <tr height="30">
         <th class="title" rowspan="2" colspan="3" sw:value="title"/>
