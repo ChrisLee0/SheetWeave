@@ -265,6 +265,12 @@ public final class DeliveryExport {
 
 `rows` 和 `orders` 需要可独立遍历的数据源。地址模板按 UTF-8 编码每个占位符，字段为空值会报错。直接绑定地址为 null 或空串时保留普通标签。
 
+### 模板复用与局部样式
+
+- 每种固定布局在服务字段中持有一个 `TemplateCache.resources("Delivery.sw.xml", "Delivery.scss")`。调用 `cache.render()` 后绑定当前请求数据。组件用 `new TemplateCache(() -> 新建并编译布局的方法())`，不要捕获请求对象、游标或输出流。
+- 开发时用 `TemplateCache.files(xmlPath, scssPath)` 和 `cache.debug(true)`，每次新建渲染都会重新读取。关闭调试用 `cache.debug(false)`。需要按需更新时用 `cache.clear()`。
+- 单个 th 或 td 的差异直接写属性，例如 `<th textAlign="center" verticalAlign="center" backgroundColor="#305496" bold="true" fontSize="14">地区</th>`、`<td textAlign="left" indent="1" italic="true" sw:value="d.name"/>`。不生成 style 字符串。重复样式放入 SCSS。
+
 ### 严格 XML 和组件
 
 - 指令使用 `urn:sheetweave`，组件调用使用 `urn:components`。table、thead、tbody、tfoot、tr、th、td 等元素没有命名空间。XML 必须闭合，特殊字符正确转义。模板和样式来自可信资源，业务值通过 bind 传入。

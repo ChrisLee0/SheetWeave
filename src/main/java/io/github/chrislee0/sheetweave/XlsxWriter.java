@@ -72,6 +72,7 @@ public final class XlsxWriter extends WorkbookWriter {
                 +"' applyBorder='1' numFmtId='"+xf.format+"' applyFont='1' applyFill='1' applyNumberFormat='1'"
                 +" applyAlignment='1'"+(xf.unlocked ? " applyProtection='1'" : "")+"><alignment");
             if (xf.wrap!=null) emit(" wrapText='"+xf.wrap+"'");
+            if (xf.indent!=0) emit(" indent='"+xf.indent+"'");
             if (xf.horizontal!=null) emit(" horizontal='"+xf.horizontal+"'");
             if (xf.vertical!=null) emit(" vertical='"+xf.vertical.replace("middle","center")+"'");
             emit(xf.unlocked ? "/><protection locked='0'/></xf>" : "/></xf>");

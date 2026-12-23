@@ -7,7 +7,7 @@ import java.util.regex.*;
 public final class Stylesheet {
     private static final Set<String> PROPERTIES = new HashSet<String>(Arrays.asList(
         "font-family", "font-size", "font-weight", "font-style", "color", "background-color",
-        "border-color", "border-style", "text-align", "vertical-align", "-excel-number-format", "-excel-wrap-text", "-excel-locked"));
+        "border-color", "border-style", "indent", "text-align", "vertical-align", "-excel-number-format", "-excel-wrap-text", "-excel-locked"));
     private static final Set<String> INHERITED = new HashSet<String>(Arrays.asList(
         "font-family", "font-size", "font-weight", "font-style", "color", "text-align"));
     private static final Pattern SIMPLE = Pattern.compile("(?:[a-z][a-z0-9-]*|\\*)?(?:[.#][a-zA-Z_][a-zA-Z0-9_-]*)*");
@@ -31,6 +31,7 @@ public final class Stylesheet {
             for (String key : INHERITED) if (parent.containsKey(key)) result.put(key, parent.get(key));
         }
         for (Rule rule : rules) if (rule.matches(node)) result.put(rule.property, rule.value);
+        node.applyOverrides(result);
         return result;
     }
 

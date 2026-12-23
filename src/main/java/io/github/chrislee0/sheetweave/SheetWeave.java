@@ -14,7 +14,9 @@ public final class SheetWeave {
     private String template;
     private CompiledTemplate compiled;
     private final Components components = new Components();
-    private Stylesheet stylesheet = Stylesheet.parse("");
+    private static final Stylesheet EMPTY = Stylesheet.parse("");
+    private Stylesheet stylesheet = EMPTY;
+    private final Map<String,Stylesheet> resourceStyles = new HashMap<>();
     private final Map<String, Object> model = new HashMap<>();
     private final WorkbookExport output = workbook(book -> compiled.appendTo(book, model));
 
@@ -33,7 +35,20 @@ public final class SheetWeave {
         return this;
     }
     public SheetWeave templateResource(String name) throws IOException { return template(resource(name)); }
-    public SheetWeave stylesheetResource(String name) throws IOException { return stylesheet(resource(name)); }
+    public SheetWeave stylesheetResource(String name) throws IOException {
+        editingLayout();
+        stylesheet = loadStyles(name);
+        return this;
+    }
+
+    private Stylesheet loadStyles(String name) throws IOException {
+        Stylesheet result = resourceStyles.get(name);
+        if (result == null) {
+            result = Stylesheet.parse(resource(name));
+            resourceStyles.put(name, result);
+        }
+        return result;
+    }
 
     private void editingLayout() {
         if (compiled!=null && template==null)
@@ -43,23 +58,26 @@ public final class SheetWeave {
 
     public SheetWeave component(String name, String xml, String css) {
         editingLayout();
-        components.add(name, xml, css, null);
+        components.add(name, xml, Stylesheet.parse(css), null);
         return this;
     }
     public SheetWeave component(String name, String xml) { return component(name, xml, ""); }
     public SheetWeave componentResource(String name, String xml, String css) throws IOException {
-        return component(name, resource(xml), resource(css));
+        editingLayout();
+        components.add(name, resource(xml), loadStyles(css), null);
+        return this;
     }
     public SheetWeave componentResource(String name, String xml) throws IOException {
         return component(name, resource(xml));
     }
     public SheetWeave component(String name, Component factory) {
         editingLayout();
-        components.add(name, null, "", Objects.requireNonNull(factory));
+        components.add(name, null, EMPTY, Objects.requireNonNull(factory));
         return this;
     }
     public String componentSchema() { return components.schema(true); }
 
+    /** One-shot classpath load. For repeated exports keep a CompiledTemplate or TemplateCache. */
     public static CompiledTemplate compile(String resourceName) throws IOException {
         return create().templateResource(resourceName).compile();
     }

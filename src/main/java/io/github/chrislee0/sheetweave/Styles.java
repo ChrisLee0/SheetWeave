@@ -77,7 +77,7 @@ final class Styles {
     }
 
     static final class Xf {
-        int font, fill, border, format;
+        int font, fill, border, format, indent;
         String horizontal, vertical, wrap;
         boolean unlocked;
     }
@@ -118,6 +118,10 @@ final class Styles {
                 case "@edges": case "border-style": case "border-color": break;
                 case "background-color":
                     xf.fill=fills.computeIfAbsent(Colors.hex(v),k->fills.size()); break;
+                case "indent":
+                    check(v.matches("[0-9]{1,3}") && Integer.parseInt(v)<=250, "Invalid indentation");
+                    xf.indent=Integer.parseInt(v);
+                    break;
                 case "text-align": xf.horizontal=option(v,"left|center|right"); break;
                 case "vertical-align": xf.vertical=option(v,"top|middle|bottom"); break;
                 case "-excel-locked": xf.unlocked="false".equals(option(v,"true|false")); break;

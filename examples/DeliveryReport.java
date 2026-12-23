@@ -8,12 +8,14 @@ import java.util.stream.IntStream;
 
 /** Two sheets, one pass over the detail source. All demonstration data is fictional. */
 public final class DeliveryReport {
-    public static CompiledTemplate compile() throws IOException {
-        return SheetWeave.create()
+    private static final TemplateCache REPORT = new TemplateCache(() -> SheetWeave.create()
             .componentResource("Summary", "delivery/Summary.sw.xml", "delivery/Report.scss")
             .componentResource("Details", "delivery/Details.sw.xml", "delivery/Report.scss")
             .templateResource("delivery/Report.sw.xml")
-            .compile();
+            .compile());
+
+    public static CompiledTemplate compile() throws IOException {
+        return REPORT.get();
     }
 
     // Only this small grouped result is materialized. A database can supply these counts directly.

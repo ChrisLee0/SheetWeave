@@ -71,8 +71,7 @@ javac -encoding UTF-8 -cp target/classes -d target/examples examples/*.java
 java -cp target/examples:target/classes QuickStart
 java -cp target/examples:target/classes:examples HybridReport
 java -cp target/examples:target/classes SalesReport
-java -cp target/examples:target/classes RichReport
-java -cp target/examples:target/classes FormatReport
+java -cp target/examples:target/classes CellReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
@@ -84,8 +83,7 @@ java -cp target/examples:target/classes:examples DeliveryReport XLSX
 | [QuickStart.java](examples/QuickStart.java) | `target/orders.xlsx` | 类型化列、日期、金额和跟踪链接 |
 | [HybridReport.java](examples/HybridReport.java) | `target/hybrid.xlsx` | XML 汇总页和自动分页的三张 Java 明细表 |
 | [SalesReport.java](examples/SalesReport.java) | `sales.xlsx` | [销售模板](examples/sales/sales.sw.xml)、[样式表](examples/sales/sales.scss)、合并表头 |
-| [RichReport.java](examples/RichReport.java) | `rich.xlsx` | 富文本、文档属性、忽略错误 |
-| [FormatReport.java](examples/FormatReport.java) | `formats.xlsx` | 数字、日期时间、毫秒 |
+| [CellReport.java](examples/CellReport.java) | `target/cells.xlsx` | 数字格式、公式、富文本 |
 | [StreamingReport.java](examples/StreamingReport.java) | `large.xlsx` 或 `large.xlsb` | 1,000,001 条数据自动换表，最后追加汇总 |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` 和 `comparison.xlsb` | [并排报表](examples/components/Report.sw.xml)、组件 XSD、不同长度的数据源 |
 | [DeliveryReport.java](examples/DeliveryReport.java) | `Delivery-Report.xlsx` / `Delivery-Report.xlsb` | [双表模板](examples/delivery/Report.sw.xml)、跨行标题、仓库汇总与 18 列交替底色明细 |
@@ -411,6 +409,24 @@ report.validateTemplate();  // 不访问模型或输出文件
 
 每次生成都会重新校验结构。可在部署前单独调用 `validateTemplate()`。它不会检查 DTO 字段、跨行合并冲突或最终总行数。样式表解析检查语法，属性值还会在应用到单元格时检查。
 
+### 2.5 缓存与调试
+
+同一个 builder 的 `compile()` 在布局不变时复用计划。每次新建 builder 或调用静态 `SheetWeave.compile(name)` 都会重新编译。服务中每份报表保留一个 `TemplateCache` 字段，首次使用才加载，后续导出只新建绑定和工作簿。
+
+```java
+private static final TemplateCache ORDERS = TemplateCache.files(
+    Paths.get("reports/orders.sw.xml"), Paths.get("reports/orders.scss"));
+
+public void export(Iterable<?> orders, Path destination) throws IOException {
+    ORDERS.render().bind("orders", orders).writeTo(destination);
+}
+```
+
+- `ORDERS.get()` 可在启动时预热。并发首次加载共享一次成功编译，失败后可重试。
+- `ORDERS.clear()` 释放缓存引用，下次重新加载。在途导出不受影响。
+- `ORDERS.debug(true)` 使每次 `get()` 或 `render()` 都重读 XML 与 SCSS。改完用 `debug(false)`，下次加载后恢复复用。已取得的计划和 builder 保持原样。
+- 类路径资源可用 `TemplateCache.resources("orders.sw.xml", "orders.scss")`。调试源码目录请用 `files`，修改源码不会更新已打包的 JAR。组件见 [DeliveryReport](examples/DeliveryReport.java)，加载函数只捕获布局配置。
+
 <a id="grammar"></a>
 
 ## 3. 模板语法
@@ -473,6 +489,18 @@ report.validateTemplate();  // 不访问模型或输出文件
 
 ## 4. 样式和选择器
 
+在 `th` 和 `td` 上直接写属性。仅覆盖指定的 SCSS 属性，背景色也优先于隔行底色。公共样式仍可用 class。
+
+```xml
+<tr>
+  <th textAlign="center" verticalAlign="center" backgroundColor="#305496"
+      fontSize="14" bold="true">Region</th>
+  <td textAlign="left" indent="1" italic="true" sw:value="order.region"/>
+</tr>
+```
+
+`textAlign` 支持 left、center、right，`verticalAlign` 支持 top、center（或 middle）、bottom。缩进 `indent` 为 0–250 级，建议配合左或右对齐。`fontSize` 为 1–409 的整数磅值（12 或 12pt）。`bold`、`italic` 可用 true 或 false，`backgroundColor` 使用 SCSS 的颜色语法。
+
 ```scss
 /* 一个单元格可同时使用 class="money negative" */
 .report {
@@ -499,6 +527,7 @@ report.validateTemplate();  // 不访问模型或输出文件
 | `background-color` | RGB 或英文颜色名 | 否 |
 | `text-align` | `left`、`center`、`right` | 是 |
 | `vertical-align` | `top`、`middle`、`bottom` | 否 |
+| `indent` | 0–250 | 否 |
 | `-excel-number-format` | Excel 原生显示格式 | 否 |
 | `-excel-date-format` | 同一格式属性的别名 | 否 |
 | `-excel-wrap-text` | `true`、`false` | 否 |
@@ -665,7 +694,7 @@ Java 可以连续追加，如 `sheet.width(12).widthPixels(100).widthRaw(12)` �
 
 ## 公式与链接
 
-完整示例见 [LinkReport.java](examples/LinkReport.java)。第一行示例假设从 Orders 表首行开始写。XML 可以用 `<td sw:value="item.link"/>` 或明细列字段绑定同样的 Cell 对象。
+完整示例见 [CellReport.java](examples/CellReport.java) / [XmlLinkReport.java](examples/XmlLinkReport.java)。第一行示例假设从 Orders 表首行开始写。XML 可以用 `<td sw:value="item.link"/>` 或明细列字段绑定同样的 Cell 对象。
 
 ```java
 sheet.row(3, 12.5, Cell.formula("A1*B1", 37.5).numberFormat("0.00"));

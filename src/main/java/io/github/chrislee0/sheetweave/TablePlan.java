@@ -58,8 +58,9 @@ final class TablePlan implements Plan {
                 widths|=cell.width!=0;
                 boolean stripe=bands!=null && "td".equals(element.getLocalName());
                 body|=stripe;
-                odd.add(stripe ? bands.apply(cell.style,true) : cell.style);
-                even.add(stripe ? bands.apply(cell.style,false) : cell.style);
+                boolean fixedBackground=element.hasAttribute("backgroundColor");
+                odd.add(stripe ? bands.apply(cell.style,fixedBackground,true) : cell.style);
+                even.add(stripe ? bands.apply(cell.style,fixedBackground,false) : cell.style);
             }
         }
     }

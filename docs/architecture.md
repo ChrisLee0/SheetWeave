@@ -16,6 +16,10 @@ File-open encryption uses the same package renderer. Non-memory encryption stage
 
 ## Template preparation and execution
 
+A service can own one `TemplateCache` per layout. Its loader compiles on the first access under a per-handle lock. Warm reads use a volatile plan reference. Clearing the handle or changing debug mode drops that reference without modifying existing renders. Debug loads bypass storage. Keep bindings and cursors outside the loader. A fresh builder has its own resource stylesheet map so components using the same SCSS path share one parse during compilation.
+
+The stylesheet resolver applies cell attributes after matching selectors, before descendants inherit font settings. Row bands preserve explicit cell backgrounds. The format writers encode indentation in the XLSX alignment element and the XLSB BrtXF indentation byte.
+
 1. `TemplateXml` parses XML with the bundled XSD, external access disabled and namespace-aware lookup. Structural validation runs before reading bound data. The renderer uses local element names and namespace-qualified directive attributes.
 2. `Stylesheet` parses nested rules and sorts them once by specificity. Stable sorting preserves source order for ties. `StyleNode` describes selector ancestry independently of Excel coordinates.
 3. `TemplateRenderer` prepares blocks one sheet at a time. Static conditions run when preparing their block or row. A row with `sw:each` evaluates its condition against each input item. `TemplateCell` holds fixed spans, resolved style and a reader for typed values, mixed text or rich text. Only the selected branch of a choice reads model data.

@@ -89,7 +89,7 @@ final class XlsbStyles {
         int vertical=xf.vertical==null ? 2 : VERTICAL.indexOf(xf.vertical);
         int alignment=horizontal | (vertical<<3) | (Boolean.parseBoolean(xf.wrap) ? 64 : 0);
         out.header(0x2f,16).u16(normal ? 0xffff : 0).u16(xf.format).u16(xf.font).u16(xf.fill)
-            .u16(xf.border).u16(0).u8(alignment).u8(xf.unlocked ? 0 : 0x10)
+            .u16(xf.border).u8(0).u8(xf.indent).u8(alignment).u8(xf.unlocked ? 0 : 0x10)
             .u16(normal ? 0 : (xf.unlocked ? 0x3f : 0x1f));
     }
 }

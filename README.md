@@ -71,8 +71,7 @@ javac -encoding UTF-8 -cp target/classes -d target/examples examples/*.java
 java -cp target/examples:target/classes QuickStart
 java -cp target/examples:target/classes:examples HybridReport
 java -cp target/examples:target/classes SalesReport
-java -cp target/examples:target/classes RichReport
-java -cp target/examples:target/classes FormatReport
+java -cp target/examples:target/classes CellReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport
 java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 java -Xmx32m -cp target/examples:target/classes:examples ComponentReport 1000000
@@ -84,8 +83,7 @@ java -cp target/examples:target/classes:examples DeliveryReport XLSX
 | [QuickStart.java](examples/QuickStart.java) | `target/orders.xlsx` | Typed columns, dates, money and tracking links |
 | [HybridReport.java](examples/HybridReport.java) | `target/hybrid.xlsx` | XML cover and three automatically paged Java detail sheets |
 | [SalesReport.java](examples/SalesReport.java) | `target/sales.xlsx` | [Template](examples/sales/sales.sw.xml), [stylesheet](examples/sales/sales.scss), merged headers |
-| [RichReport.java](examples/RichReport.java) | `target/rich.xlsx` | Text runs, custom properties, error checks |
-| [FormatReport.java](examples/FormatReport.java) | `target/formats.xlsx` | Decimals, dates, millisecond timestamps |
+| [CellReport.java](examples/CellReport.java) | `target/cells.xlsx` | Number formats, a formula and rich text |
 | [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` or `target/large.xlsb` | 1,000,001 records across two detail sheets, followed by a summary |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` and `comparison.xlsb` | [Parallel tables](examples/components/Report.sw.xml), component schema and unequal inputs |
 | [DeliveryReport.java](examples/DeliveryReport.java) | `Delivery-Report.xlsx` / `Delivery-Report.xlsb` | [Two sheets](examples/delivery/Report.sw.xml), merged title, warehouse totals and 18 striped detail columns |
@@ -411,6 +409,24 @@ Open `.sw.xml` as XML in IntelliJ IDEA. Request completion after `<tr ` for attr
 
 Generation always checks the XML structure. `validateTemplate()` lets you run this check before opening a cursor. Model properties, overlapping merges and final row counts require rendering. Stylesheet parsing checks syntax. Property values are checked as styles are applied.
 
+### 2.5 Cache and reload a template
+
+An unchanged builder reuses its compiled plan. A new builder or a call to static `SheetWeave.compile(name)` compiles again. Keep one `TemplateCache` field per report. It loads on first use and creates fresh bindings and a workbook for each export.
+
+```java
+private static final TemplateCache ORDERS = TemplateCache.files(
+    Paths.get("reports/orders.sw.xml"), Paths.get("reports/orders.scss"));
+
+public void export(Iterable<?> orders, Path destination) throws IOException {
+    ORDERS.render().bind("orders", orders).writeTo(destination);
+}
+```
+
+- Call `ORDERS.get()` to warm up. Concurrent callers share one successful load. A failed load can be retried.
+- `ORDERS.clear()` releases the cached reference. Active exports retain their plans.
+- With `ORDERS.debug(true)`, every new `get()` or `render()` reads both files again. Switch back with `debug(false)` to cache the next load. Existing plans and builders keep their original layout.
+- Use `TemplateCache.resources("orders.sw.xml", "orders.scss")` for classpath resources. Use `files` for live edits since changing source files cannot update a packaged JAR. For components see [DeliveryReport](examples/DeliveryReport.java). Capture only layout configuration in the loader.
+
 <a id="grammar"></a>
 
 ## 3. Template reference
@@ -471,6 +487,18 @@ Use `id` and space-separated `class` names on layout elements. Heights are integ
 
 ## 4. Styles and selectors
 
+Set attributes directly on `th` and `td`. They override matching SCSS properties and an explicit background wins over row banding. Use classes for shared styles.
+
+```xml
+<tr>
+  <th textAlign="center" verticalAlign="center" backgroundColor="#305496"
+      fontSize="14" bold="true">Region</th>
+  <td textAlign="left" indent="1" italic="true" sw:value="order.region"/>
+</tr>
+```
+
+`textAlign` accepts left, center or right. `verticalAlign` accepts top, center (or middle) or bottom. Use `indent` (0–250 levels) with left or right alignment. `fontSize` takes 1–409 whole points (12 or 12pt). Use true or false for `bold` and `italic`. `backgroundColor` accepts the same colors as SCSS.
+
 ```scss
 /* Combine classes with class="money negative" */
 .report {
@@ -497,6 +525,7 @@ Use `*`, element names, `.class`, `#id`, compound selectors, whitespace descenda
 | `background-color` | RGB or named color | No |
 | `text-align` | `left`, `center`, `right` | Yes |
 | `vertical-align` | `top`, `middle`, `bottom` | No |
+| `indent` | 0–250 | No |
 | `-excel-number-format` | Excel display code | No |
 | `-excel-date-format` | Alias for the same format property | No |
 | `-excel-wrap-text` | `true`, `false` | No |
@@ -661,7 +690,7 @@ These flags control Excel indicators only. They do not fix data or suppress Java
 
 ## Formulas and links
 
-See [LinkReport.java](examples/LinkReport.java). The first statement assumes the first row of a new sheet named Orders. In XML, bind the same Cell objects with `<td sw:value="item.link"/>` or a detail field.
+See [CellReport.java](examples/CellReport.java) / [XmlLinkReport.java](examples/XmlLinkReport.java). The first statement assumes the first row of a new sheet named Orders. In XML, bind the same Cell objects with `<td sw:value="item.link"/>` or a detail field.
 
 ```java
 sheet.row(3, 12.5, Cell.formula("A1*B1", 37.5).numberFormat("0.00"));

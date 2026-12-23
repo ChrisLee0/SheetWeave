@@ -23,10 +23,15 @@ final class RowBands {
     }
 
     Map<String,String> apply(Map<String,String> base, boolean first) {
+        return apply(base,false,first);
+    }
+
+    Map<String,String> apply(Map<String,String> base, boolean fixedBackground, boolean first) {
         Map<String,String> overlay=first ? odd : even;
         if (overlay.isEmpty()) return base;
         Map<String,String> result=new HashMap<>(base);
         result.putAll(overlay);
+        if (fixedBackground) result.put("background-color",base.get("background-color"));
         return result;
     }
 }

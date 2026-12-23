@@ -14,10 +14,10 @@ final class Components {
 
     boolean empty() { return definitions.isEmpty(); }
 
-    void add(String name, String xml, String css, Component java) {
+    void add(String name, String xml, Stylesheet css, Component java) {
         check(name.matches("[A-Za-z_][A-Za-z0-9_]*"), "Invalid component name");
         check(!definitions.containsKey(name), "Duplicate component "+name);
-        definitions.put(name, new Definition(xml, Stylesheet.parse(css), java));
+        definitions.put(name, new Definition(xml, css, java));
     }
 
     static final class Definition {
