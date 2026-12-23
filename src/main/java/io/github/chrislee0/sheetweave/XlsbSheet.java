@@ -124,7 +124,7 @@ final class XlsbSheet extends SheetData {
         merges.header(0xb0,16).range(top,bottom,left,right);
     }
 
-    @Override void finish(int mergeCount, Map<String,WorkbookWriter.Range> ignored) {
+    @Override void finish(int mergeCount, Map<String,Range> ignored) {
         if (destination!=book.zip) {
             begin(true);
             if (deferred!=null) deferred.replay(book.zip);
@@ -157,7 +157,7 @@ final class XlsbSheet extends SheetData {
             for (DropdownLists.Rule rule:dropdowns.values()) {
                 Dropdown d=rule.dropdown;
                 body.u32(3 | (d.allowBlank ? 1<<8 : 0) | (1<<19)).u32(rule.ranges.size());
-                for (WorkbookWriter.Range r:rule.ranges) body.range(r.top,r.bottom,r.left,r.right);
+                for (Range r:rule.ranges) body.range(r.top,r.bottom,r.left,r.right);
                 if (d.message==null) body.u32(-1).u32(-1);
                 else body.string(d.title).string(d.message);
                 body.u32(-1).u32(-1); // no input prompt
@@ -178,7 +178,7 @@ final class XlsbSheet extends SheetData {
         }
         if (!ignored.isEmpty()) {
             out.empty(0x288); // BrtBeginCellIgnoreECs
-            for (WorkbookWriter.Range range : ignored.values()) {
+            for (Range range : ignored.values()) {
                 int flags=0;
                 for (IgnoredError error : range.checks) flags |= error.mask;
                 out.header(0x289,24).u32(flags).u32(1).range(range.top,range.bottom,range.left,range.right);

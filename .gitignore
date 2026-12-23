@@ -1,7 +1,11 @@
 /target/
+*.class
 *.xlsx
+*.xlsb
+*.part
 .idea/
 *.iml
 .classpath
 .project
 .settings/
+.DS_Store

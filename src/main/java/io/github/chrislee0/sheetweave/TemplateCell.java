@@ -24,8 +24,9 @@ final class TemplateCell {
         if (anchor!=null) value=TemplateLink.anchor(cell,anchor,node,stylesheet,style);
         else if (cell.hasAttributeNS(NS, "value")) {
             if (!cell.getTextContent().trim().isEmpty() || cell.getElementsByTagName("*").getLength() != 0) {
-                value = model -> { throw new SheetWeaveException("sw:value cannot be combined with cell content"); };
-            } else value = Expressions.value(cell.getAttributeNS(NS, "value"));
+                throw new SheetWeaveException("sw:value cannot be combined with cell content");
+            }
+            value=Expressions.value(cell.getAttributeNS(NS, "value"));
         } else value=content(cell,node,stylesheet,style);
     }
 

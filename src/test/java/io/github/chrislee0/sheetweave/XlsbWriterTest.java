@@ -3,75 +3,19 @@ package io.github.chrislee0.sheetweave;
 import org.junit.Test;
 import java.io.*;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import static io.github.chrislee0.sheetweave.WorkbookParts.*;
 import static org.junit.Assert.*;
 
 public class XlsbWriterTest {
     private static final String SHEET = "xl/worksheets/sheet1.bin";
     private static final String LOOP = "<sw:workbook xmlns:sw='urn:sheetweave'><sw:sheet name='Items'>"
         +"<table><tr sw:each='n : items'><td sw:value='n'/></tr></table></sw:sheet></sw:workbook>";
-
-    private static Map<String,byte[]> unzip(byte[] file) throws IOException {
-        Map<String,byte[]> result = new LinkedHashMap<>();
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(file))) {
-            ZipEntry entry;
-            byte[] buffer = new byte[4096];
-            while ((entry = zip.getNextEntry())!=null) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                int n;
-                while ((n=zip.read(buffer))!=-1) out.write(buffer,0,n);
-                assertNull(result.put(entry.getName(),out.toByteArray()));
-            }
-        }
-        return result;
-    }
-
-    // Independent BIFF12 decoder. Traverse every record, including records we don't assert on.
-    private static int variable(ByteBuffer input) {
-        int n=0;
-        for (int shift=0;shift<28;shift+=7) {
-            byte b=input.get();
-            n|=(b&127)<<shift;
-            if (b>=0) return n;
-        }
-        throw new AssertionError("Invalid record length");
-    }
-
-    private static List<ByteBuffer> records(byte[] data, int id) {
-        List<ByteBuffer> result=new ArrayList<>();
-        ByteBuffer input=ByteBuffer.wrap(data);
-        while (input.hasRemaining()) {
-            int type=variable(input), length=variable(input);
-            if (type==id) {
-                ByteBuffer record=input.slice().order(ByteOrder.LITTLE_ENDIAN);
-                record.limit(length);
-                result.add(record);
-            }
-            input.position(input.position()+length);
-        }
-        return result;
-    }
-
-    private static ByteBuffer one(byte[] data, int id) {
-        List<ByteBuffer> records=records(data,id);
-        assertEquals("record "+id,1,records.size());
-        return records.get(0);
-    }
-
-    private static String text(ByteBuffer b, int offset) {
-        b.position(offset);
-        byte[] raw=new byte[b.getInt()*2];
-        b.get(raw);
-        return new String(raw,StandardCharsets.UTF_16LE);
-    }
 
     @Test public void packageTypesViewsMergesAndTypedValues() throws Exception {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -225,7 +169,7 @@ public class XlsbWriterTest {
         Arrays.fill(chars,'中');
         String longText=new String(chars);
         try (XlsbWriter book=new XlsbWriter(out)) {
-            WorkbookWriter.Sheet sheet=book.sheet("Data");
+            Sheet sheet=book.sheet("Data");
             sheet.cell(1,1,longText,Collections.emptyMap(),1,1);
             sheet.cell(1,16383,536870912,Collections.emptyMap(),1,1);
         }
@@ -266,7 +210,7 @@ public class XlsbWriterTest {
     @Test public void invalidNumbersAndTextDoNotCorruptLaterRows() throws Exception {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         try (XlsbWriter book=new XlsbWriter(out)) {
-            WorkbookWriter.Sheet sheet=book.sheet("Check");
+            Sheet sheet=book.sheet("Check");
             for (Object bad : Arrays.asList(1234567890123456L,Double.NaN,"bad\u0000",new char[0])) {
                 try { sheet.row(bad); fail(); } catch (SheetWeaveException expected) { /* rejected */ }
             }

@@ -88,6 +88,7 @@ final class TablePlan implements Plan {
         return new Cursor() {
             int position, physical, index, emitted;
             Iterator<?> iterator;
+            SheetData.Prepared[] oddStyles, evenStyles;
             Map<String,Object> local, state;
 
             public boolean next(Line line) {
@@ -100,6 +101,8 @@ final class TablePlan implements Plan {
                     if (iterator==null) {
                         Object data=row.source.get(scope.values);
                         iterator=items(data).iterator();
+                        oddStyles=SheetData.Prepared.row(row.odd);
+                        evenStyles=SheetData.Prepared.row(row.even);
                         local=new HashMap<>(scope.values);
                         index=0;
                         if (!row.alias.isEmpty()) {
@@ -119,6 +122,7 @@ final class TablePlan implements Plan {
                         if (row.filter.test(local)) return write(line,row,local);
                     }
                     iterator=null;
+                    oddStyles=evenStyles=null;
                     local=state=null;
                     position++;
                 }
@@ -129,10 +133,16 @@ final class TablePlan implements Plan {
 
             private boolean write(Line line, Row row, Map<String,Object> values) {
                 layout.beginRow(physical++);
-                List<Map<String,String>> styles=row.body && (emitted++ & 1)!=0 ? row.even : row.odd;
+                boolean even = row.body && (emitted++ & 1)!=0;
+                List<Map<String,String>> styles = even ? row.even : row.odd;
+                SheetData.Prepared[] prepared = even ? evenStyles : oddStyles;
                 for (int i=0;i<row.cells.size();i++) {
                     TemplateCell cell=row.cells.get(i);
-                    lane.write(line,layout.place(cell),cell,cell.columns,values,styles.get(i));
+                    int column=layout.place(cell);
+                    if (prepared!=null && cell.rows==1 && cell.columns==1) {
+                        lane.fit(column+1);
+                        lane.sheet.preparedCell(line.row, lane.offset+column, cell.value.get(values), prepared[i]);
+                    } else lane.write(line,column,cell,cell.columns,values,styles.get(i));
                 }
                 line.height(row.height);
                 return true;

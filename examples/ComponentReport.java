@@ -22,12 +22,10 @@ public class ComponentReport {
             StandardCopyOption.REPLACE_EXISTING);
         for (ExcelFormat format : ExcelFormat.values()) {
             Path path = Paths.get("target/comparison." + format.extension());
-            try (OutputStream out = Files.newOutputStream(path)) {
-                report.render().format(format).mode(SheetWeave.Mode.STREAMING)
-                    .bind("left", (Iterable<Integer>) () -> IntStream.range(0, count).iterator())
-                    .bind("right", (Iterable<Integer>) () -> IntStream.range(0, count / 2).iterator())
-                    .bind("source", "Synthetic").writeTo(out);
-            }
+            report.render("source", "Synthetic")
+                .bind("left", (Iterable<Integer>) () -> IntStream.range(0, count).iterator())
+                .bind("right", (Iterable<Integer>) () -> IntStream.range(0, count / 2).iterator())
+                .writeTo(path);
         }
     }
 }

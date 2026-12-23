@@ -4,7 +4,28 @@
 
 用 Java 8 生成 Excel `.xlsx` 和 `.xlsb` 报表。可以直接逐行写入，也可以用 XML 定义布局、用 SCSS 风格的规则设置样式。两种入口都支持两种文件格式，运行时只需要 JDK。
 
-**版本 0.1.0-SNAPSHOT，实验阶段。** 只生成新工作簿。暂不读取、修改已有 Excel 文件，也不解析 Excel 模板文件。旧版调用方请注意，`build()` 现在返回 `byte[]`，项目已移除 Apache POI。
+**0.1.0-SNAPSHOT，实验阶段。** 仅支持新建工作簿。[运行示例](examples/README.md) · [AI 业务代码指南](docs/SheetWeave-AI-Guide.md) · [架构](docs/architecture.md) · [基准测试](benchmarks/README.md)
+
+## 直接导出列表或游标
+
+把表头、宽度、取值方式与格式写在一起。下面的 `orders` 可以是列表，也可以是只能遍历一次的 `Iterable<Order>`。完整程序见 [QuickStart.java](examples/QuickStart.java)。
+
+```java
+Details.<Order>create()
+    .column("Order", 16, o -> o.id)
+    .column("Date", 14, o -> o.day).date().center()
+    .column("Amount", 16, o -> o.amount).decimal().right()
+    .column("Tracking", 16, o -> Cell.link("https://example.org/track/" + o.id, "Track"))
+    .headerColors("#40454C", "white").striped()
+    .export("Orders", orders)
+    .writeTo(Paths.get("target/orders.xlsx"));
+```
+
+文件路径后缀决定 XLSX 或 XLSB。默认每张表最多写 100 万条数据，自动重复表头、冻结首行并开启筛选。要直接下载，先设置响应头，再把最后一行改成 `.format(ExcelFormat.XLSX).writeTo(response.getOutputStream());`。
+
+**从旧版迁移**　工作表类型改为顶层 `io.github.chrislee0.sheetweave.Sheet`，回调类型改为 `WorkbookExport.Report`，需要重新编译。Java 和 XML 的 `writeTo(OutputStream)` 现在都默认流式输出。如果要等生成完成后再发送，可以显式用 `.mode(SheetWeave.Mode.MEMORY)`，或先调用 `.stage()` 落盘。大文件请留意 [XLSB 数据范围](#xlsb)。
+
+## 按需求查找
 
 | 我想做什么 | 从这里开始 |
 |---|---|
@@ -42,11 +63,13 @@ mvn install
 </dependency>
 ```
 
-仓库附带六个独立程序。从仓库根目录运行，生成的文件在 `target/` 下。Windows 请把 Java 类路径中的分隔符 `:` 改为 `;`。
+完整清单见[示例目录](examples/README.md)。从仓库根目录运行，生成的文件在 `target/` 下。Windows 请把 Java 类路径中的分隔符 `:` 改为 `;`。
 
 ```bash
 mkdir -p target/examples
 javac -encoding UTF-8 -cp target/classes -d target/examples examples/*.java
+java -cp target/examples:target/classes QuickStart
+java -cp target/examples:target/classes:examples HybridReport
 java -cp target/examples:target/classes SalesReport
 java -cp target/examples:target/classes RichReport
 java -cp target/examples:target/classes FormatReport
@@ -58,10 +81,12 @@ java -cp target/examples:target/classes:examples DeliveryReport XLSX
 
 | 源码 | 输出文件 | 重点 |
 |---|---|---|
+| [QuickStart.java](examples/QuickStart.java) | `target/orders.xlsx` | 类型化列、日期、金额和跟踪链接 |
+| [HybridReport.java](examples/HybridReport.java) | `target/hybrid.xlsx` | XML 汇总页和自动分页的三张 Java 明细表 |
 | [SalesReport.java](examples/SalesReport.java) | `sales.xlsx` | [销售模板](examples/sales/sales.sw.xml)、[样式表](examples/sales/sales.scss)、合并表头 |
 | [RichReport.java](examples/RichReport.java) | `rich.xlsx` | 富文本、文档属性、忽略错误 |
 | [FormatReport.java](examples/FormatReport.java) | `formats.xlsx` | 数字、日期时间、毫秒 |
-| [StreamingReport.java](examples/StreamingReport.java) | `large.xlsx` 或 `large.xlsb` | 1,000,001 条明细，手动换表 |
+| [StreamingReport.java](examples/StreamingReport.java) | `large.xlsx` 或 `large.xlsb` | 1,000,001 条数据自动换表，最后追加汇总 |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` 和 `comparison.xlsb` | [并排报表](examples/components/Report.sw.xml)、组件 XSD、不同长度的数据源 |
 | [DeliveryReport.java](examples/DeliveryReport.java) | `Delivery-Report.xlsx` / `Delivery-Report.xlsb` | [双表模板](examples/delivery/Report.sw.xml)、跨行标题、仓库汇总与 18 列交替底色明细 |
 
@@ -97,8 +122,22 @@ Details<Order> layout = Details.<Order>create()
     .backgrounds("#E6F3FF", "white")
     .foregrounds("navy", "black");
 
-sheet.freezeTopRow().blocks(layout.rows(orders));
+sheet.freezeTopRow().details(layout, orders);
 ```
+
+### 明细接口怎么选
+
+| 写法 | 适用场景 |
+|---|---|
+| `layout.export("Orders", rows)` | 单个数据源自动分页。调用 `writeTo`、`build` 或 `stage` 才开始消费数据。可传第三个参数指定每页数据行数。 |
+| `book.details("Orders", layout, rows)` | 在现有工作簿追加多张明细表，返回 `long` 类型的实际数据条数。可继续传每页行数和每张表的初始化回调。 |
+| `sheet.details(layout, rows)` | 在当前表内追加一块明细，不自动分页或设置视图。可自行安排标题和后续内容。 |
+| `layout.rows(rows)` | 生成布局快照 `RowBlock`，用于纵向或横向组合。 |
+| `sheet.header("ID", "Name").rows(data)` | 直接写 `Iterable<Object[]>`。需指定宽度可改用 `Header.of(label, width)`。 |
+
+省略宽度可用 `column(label, getter)`。`center()`、`right()`、`date()`、`dateTime()`、`decimal()`（`#,##0.00`）和 `percent()`（`0.00%`）作用于上一列。特殊需求用 `align(...)`、`format(...)`。`heights(28, 20)` 指定表头和正文行高，单位为磅。`striped()` 使用浅蓝和白色，`backgrounds(odd, even)` 和 `foregrounds(odd, even)` 可指定奇偶行的背景和文字颜色。
+
+需要固定汇总页和自动分页明细时，先调用 `cover.appendTo(book, bindings)`，再调用 `book.details(...)`。完整示例见 [HybridReport.java](examples/HybridReport.java)。
 
 <a id="components"></a>
 
@@ -140,7 +179,7 @@ report.render().mode(SheetWeave.Mode.STREAMING).format(ExcelFormat.XLSB)
 
 ### 纯 Java 组合
 
-已有的 `WorkbookWriter.Sheet` 可以直接追加多个块。`leftRows` 和 `rightRows` 的类型是 `Iterable<Object[]>`。
+已有的 `Sheet` 可以直接追加多个块。`leftRows` 和 `rightRows` 的类型是 `Iterable<Object[]>`。
 
 ```java
 sheet.blocks(
@@ -156,7 +195,7 @@ sheet.blocks(
 
 ## 生成 XLSB
 
-默认输出 XLSX。调用 `.format(ExcelFormat.XLSB)` 即可复用现有 XML 模板、样式和绑定。文件扩展名由调用方设置，下载时请同步设置响应类型。下面的 `orders` 可以是只遍历一次的数据库游标。
+输出到流或内存时默认使用 XLSX。调用 `.format(ExcelFormat.XLSB)` 即可复用现有 XML 模板、样式和绑定。通过 HTTP 下载时请同步设置扩展名和响应类型。下面的 `orders` 可以是只遍历一次的数据库游标。
 
 ```java
 ExcelFormat format = ExcelFormat.XLSB;
@@ -176,20 +215,20 @@ Java 逐行写入也支持未知总行数。以下代码使用 `Iterable<String>
 
 ```java
 try (XlsbWriter book = new XlsbWriter(output)) {
-    WorkbookWriter.Sheet sheet = book.sheet("Orders").freezeTopRow()
+    Sheet sheet = book.sheet("Orders").freezeTopRow()
         .header(Header.of("ID", 16), Header.of("Status", 20));
     for (String id : ids) sheet.row(id, "Open");
     sheet.ignoreErrors("A2:A1048576", IgnoredError.NUMBER_STORED_AS_TEXT);
 }
 ```
 
-需要运行时选择格式时，用 `try (WorkbookWriter book = format.writer(output))`。两种格式均支持多张工作表、合并边框、RGB 和 CSS 颜色、富文本、冻结、列宽、网格线、忽略错误、文档属性和日期数字格式。原来用 `XlsxWriter.Sheet` 声明变量的源码仍可用。直接导入嵌套类的代码请改为导入 `WorkbookWriter.Sheet`，升级后重新编译。
+需要运行时选择格式时，用 `try (WorkbookWriter book = format.writer(output))`。两种格式均支持多张工作表、合并边框、RGB 和 CSS 颜色、富文本、冻结、列宽、网格线、忽略错误、文档属性和日期数字格式。两个写入器都返回顶层类型 `Sheet`。
 
 **如何选择输出模式**
 
 - 只遍历一次，边生成边发送时，用 `STREAMING` 或 `new XlsbWriter(output)`。未加密时按批压缩写出，不创建临时文件。关闭工作簿后 ZIP 才完整。文件大小取决于数据分布。
 - 某些读取器（例如 Calamine）要求工作表开头提供数据范围。大表直接输出时，未知范围会省略可选的 `BrtWsDim`。已知时，在写行前调用 `sheet.usedRange("A1:B1001")`，或者设置 `<sw:sheet name="Orders" used-range="A1:B1001">`。范围包含表头、合并区域及表尾，必须和最终写出的区域一致。范围不匹配会在结束工作表时报错。
-- 行数未知且下游要求数据范围时，用 `TEMP_FILE`、`stage()` 或小文件的 `MEMORY`、`build()`。模板写入器会暂存压缩后的行并自动计算范围，数据源仍只读一遍。大表的 `TEMP_FILE` 在同一临时目录额外使用至多一份当前工作表的压缩行文件，结束或失败时尝试删除。
+- 行数未知且下游要求数据范围时，用 `TEMP_FILE`、`stage()` 或小文件的 `MEMORY`、`build()`。写入器会暂存压缩后的行并自动计算范围，数据源仍只读一遍。大表的 `TEMP_FILE` 在同一临时目录额外使用至多一份当前工作表的压缩行文件，结束或失败时尝试删除。
 - 普通文本随行写出。XLSB 的富文本用共享字符串表保存，每种不同的文本与字体组合占用内存。百万行都含不同富文本时，优先选择 XLSX，或把统一样式移到单元格上。XLSB 字体名最长 31 个 UTF-16 代码单元，格式码最长 255 个，原始列宽向上取整到 1/256。
 
 <a id="java-start"></a>
@@ -216,7 +255,7 @@ public class Orders {
         try (OutputStream out = Files.newOutputStream(Paths.get("orders.xlsx"));
              XlsxWriter book = new XlsxWriter(out)) {
             book.property("Source", "Order service");
-            XlsxWriter.Sheet sheet = book.sheet("订单")
+            Sheet sheet = book.sheet("订单")
                 .width(16, 20, 18).freeze(1, 2).hideGridLines()
                 .title("订单明细", 3)
                 .styledRow(header, "编号", "日期", "金额");
@@ -543,7 +582,7 @@ sheet.row(
 
 ```java
 book.property("Warehouse", "Finance");
-XlsxWriter.Sheet sheet = book.sheet("明细")
+Sheet sheet = book.sheet("明细")
     .width(16, 24, 18)
     .freeze(1, 2)
     .showGridLines(false);
@@ -721,7 +760,7 @@ sheet.protect().blocks(columns.rows(orders));
 
 ```java
 ExcelFormat.XLSX.writeEncrypted(out, openPassword, tempDir, book -> {
-    WorkbookWriter.Sheet sheet = book.sheet("Orders")
+    Sheet sheet = book.sheet("Orders")
         .freezeTopRow().protect(editPassword).autoFilter();
     sheet.row("Order ID", "Warehouse");
     sheet.row("ORD-001", "North");
@@ -756,12 +795,12 @@ plan.render().format(ExcelFormat.XLSB).encrypt(openPassword)
 
 ## 8. 输出模式与临时文件
 
-`mode(...)` 只决定 `SheetWeave.writeTo(out)` 的行为。三种模式使用相同的压缩写入器。选择依据是何时向目标发送数据、可用堆内存和磁盘空间。
+Java 和 XML 共用同一套输出设置。`mode(...)` 决定 `writeTo(out)` 如何交付数据。三种模式使用相同的压缩写入器。选择依据是何时向目标发送数据、可用堆内存和磁盘空间。
 
 | 模式 | 首次写入目标 | 额外资源 | 适用情况 |
 |---|---|---|---|
-| `MEMORY`，默认 | 整份文件生成后 | 堆内保存压缩文件，转字节时可能有副本 | 小报表、邮件附件 |
-| `STREAMING` | 生成中，受压缩和缓冲影响 | 未加密时无引擎临时文件 | 大报表直接写文件或 HTTP 响应 |
+| `MEMORY` | 整份文件生成后 | 堆内保存压缩文件，转字节时可能有副本 | 小报表、邮件附件 |
+| `STREAMING`，默认 | 生成中，受压缩和缓冲影响 | 未加密时无引擎临时文件 | 大报表直接写文件或 HTTP 响应 |
 | `TEMP_FILE` | 临时工作簿完成后 | 压缩文件及可能的 XLSB 行暂存文件 | 生成失败时不向目标交付数据 |
 
 下面三种写法各自独立。若数据源只能遍历一次，每次导出都要重新取得数据源。
@@ -776,7 +815,9 @@ report.mode(SheetWeave.Mode.TEMP_FILE)
     .writeTo(output);
 ```
 
-`writeTo` 不关闭调用方的输出流。直接流式输出可能在异常发生前发送部分内容。即使使用临时文件，复制到目的地时仍可能中断。对外发布本地文件时，可先写同一文件系统的临时路径，成功关闭后再用 `Files.move` 发布。
+`writeTo` 不关闭调用方的输出流。直接流式输出可能在异常发生前发送部分内容。即使使用临时文件，复制到目的地时仍可能中断。
+
+**写到本地路径**　`writeTo(Paths.get("reports/orders.xlsb"))` 自动创建父目录。后缀必须是 `.xlsx` 或 `.xlsb`，与显式格式冲突时直接报错。先在目标文件旁生成临时文件，成功后再替换目标，生成失败保留旧文件。优先原子移动，不支持时退回普通替换。`tempDirectory(...)` 控制辅助暂存和 `stage()` 的目录，发布文件始终在目标目录。
 
 ### 分开生成和传输
 
@@ -820,7 +861,7 @@ int removed = TempWorkbook.cleanupBefore(dir,
 
 ### 9.1 MyBatis Cursor + Spring
 
-以下为业务集成片段。需要应用提供 Spring、MyBatis、Servlet、`mapper` 和订单 DTO。DTO 需有公开的 `getId()`、`getDate()`、`getAmount()` 和 `isVisible()` 等访问器，对应第 2 节模板。使用 Spring 代理调用服务，控制器外层不要包住同一个长事务。
+以下为业务集成片段。需要应用提供 Spring、MyBatis、Servlet、`mapper` 和订单 DTO。DTO 需有公开的 `getId()`、`getDate()` 和 `getAmount()`。使用 Spring 代理调用服务，控制器外层不要包住同一个长事务。
 
 在服务方法内遍历 Cursor。这里特意使用 `try/finally` 管理已生成文件的交接。如果游标关闭抛出异常，仍会尝试释放已生成的文件。
 
@@ -830,12 +871,12 @@ public TempWorkbook generateReport() throws IOException {
     TempWorkbook ready = null;
     try {
         try (Cursor<OrderDTO> cursor = mapper.export()) {
-            ready = SheetWeave.create()
+            ready = Details.<OrderDTO>create()
+                .column("ID", 18, OrderDTO::getId)
+                .column("Date", 14, OrderDTO::getDate).date()
+                .column("Amount", 16, OrderDTO::getAmount).decimal()
+                .export("Orders", cursor)
                 .tempDirectory(Paths.get("/data/sheetweave/instance-1"))
-                .templateResource("reports/orders.sw.xml")
-                .stylesheetResource("reports/orders.scss")
-                .bind("orders", cursor)
-                .bind("showNote", false)
                 .stage();
         }
         TempWorkbook result = ready;
@@ -869,37 +910,25 @@ public void download(HttpServletResponse response) throws IOException {
 - 如果需要总数，在打开游标之前查询，或在写出时自行累计。避免在活动游标所在连接上再发查询，部分 JDBC 驱动可能先缓存剩余结果。
 - 数据库驱动的结果缓冲、应用预加载的集合和下游 HTTP 缓冲都可能影响实际内存。请用实际列宽、数据类型和并发量压测。
 
-### 9.2 不知道总行数，按需换表并追加汇总
+### 9.2 自动分页、自定义每张表并单遍计数
 
-下面方法可以放进第 1 节的 `Orders` 类。传入一个 `Iterable<String>`，一次遍历完成输出。即使输入为空也会生成表头。总计单独放在汇总表。
+传入 `Iterable<String>` 编号流。每张表重复相同表头。自定义回调会替代默认的冻结和筛选设置，需要时在回调里显式开启。
 
 ```java
 static void exportIds(Iterable<String> ids, OutputStream out) throws IOException {
-    try (XlsxWriter book = new XlsxWriter(out)) {
-        int page = 1;
-        int rows = 0;
-        long total = 0;
-        XlsxWriter.Sheet sheet = newPage(book, page);
-        for (String id : ids) {
-            if (rows == 1_000_000) {
-                sheet = newPage(book, ++page);
-                rows = 0;
-            }
-            sheet.row(++total, id);
-            rows++;
-        }
-        book.sheet("汇总").row("总记录数", total);
-    }
-}
-
-static XlsxWriter.Sheet newPage(XlsxWriter book, int page) {
-    return book.sheet("Data " + page).width(14, 28).freeze(0, 1)
-        .ignoreErrors("B2:B1000001", IgnoredError.NUMBER_STORED_AS_TEXT)
-        .row("序号", "编号");
+    Details<String> layout = Details.<String>create().column("ID", 28, id -> id).striped();
+    SheetWeave.workbook(book -> {
+        long total = book.details("Data", layout, ids, 500_000,
+            page -> page.freezeTopRow().autoFilter().hideGridLines()
+                .ignoreErrors("A2:A500001", IgnoredError.NUMBER_STORED_AS_TEXT));
+        book.sheet("Summary").header("Metric", "Value").row("Total rows", total);
+    }).writeTo(out);
 }
 ```
 
-模板没有自动换表功能。单表预期可能超限时，选择上述 Java 方式，或在业务层提前划分数据源。请把标题、表头、空行、合并跨度和表尾一起计入容量。
+第一张表保留原名，后续使用 `Data 2`、`Data 3` 等，必要时截短前缀。工作表名称忽略大小写后必须唯一。每张表保留一行表头，每页数据条数允许 1–1,048,575。初始化回调中不要写行。空数据只生成表头，整页结束不会多出空表。下拉框按每页实际数据区间应用，隔行配色从每页第一条重新开始。
+
+只有 `Details.export` 和 `WorkbookWriter.details` 自动换表。XML 块、`Sheet.details` 和自行编写的循环保留在当前表内，需要把标题、表头、跨行、空行和表尾都计入行数限制。
 
 <a id="limits"></a>
 

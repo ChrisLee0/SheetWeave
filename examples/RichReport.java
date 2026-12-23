@@ -8,7 +8,7 @@ public class RichReport {
         try (OutputStream output=Files.newOutputStream(Paths.get("target/rich.xlsx"));
              XlsxWriter book=new XlsxWriter(output)) {
             book.property("Source", "Orders & Reports");
-            XlsxWriter.Sheet sheet=book.sheet("Orders").hideGridLines().width(20,40).freeze(1,1);
+            Sheet sheet=book.sheet("Orders").hideGridLines().width(20,40).freeze(1,1);
             sheet.row("Reference", "Status");
             sheet.row(Cell.of("000123").attribute("background-color","#FFEEDD"),
                 RichText.create().append("Status: ")

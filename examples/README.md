@@ -1,4 +1,4 @@
-# Run the example
+# Runnable examples
 
 From the repository root, with Maven and JDK 8+ installed (Linux/macOS):
 
@@ -9,9 +9,15 @@ javac -encoding UTF-8 -cp "target/classes" -d target/examples examples/SalesRepo
 java -cp "target/examples:target/classes" SalesReport
 ```
 
-Open `target/sales.xlsx`. Windows uses `;` instead of `:` as the classpath separator; you can also run `SalesReport.main` from an IDE with this Maven project on its classpath.
+[QuickStart.java](QuickStart.java) creates `target/orders.xlsx` using the typed detail API. [HybridReport.java](HybridReport.java) combines a [summary template](hybrid/Summary.sw.xml) with a single iterator of five rows. In `target/hybrid.xlsx`, check the summary link and the three detail pages containing 2, 2 and 1 data rows.
+
+[SalesReport.java](SalesReport.java) creates `target/sales.xlsx`. Windows uses `;` instead of `:` as the classpath separator; you can also run `SalesReport.main` from an IDE with this Maven project on its classpath.
 
 The template and stylesheet are shared with round-trip tests in `examples/sales` to keep examples exercised by CI.
+
+## Cell formats and rich text
+
+Run `java -cp target/examples:target/classes FormatReport` for `target/formats.xlsx` and `java -cp target/examples:target/classes RichReport` for `target/rich.xlsx`. These examples show explicit writer ownership and per-cell overrides.
 
 ## One million rows
 
@@ -21,7 +27,7 @@ java -Xmx32m -cp target/examples:target/classes StreamingReport XLSX
 java -Xmx32m -cp target/examples:target/classes StreamingReport XLSB
 ```
 
-Compare `target/large.xlsx` and `target/large.xlsb`. Each contains 1,000,001 data rows across two sheets. The first page ends with ID 999999. The second page includes ID 1000000 and the total.
+Compare `target/large.xlsx` and `target/large.xlsb`. Each contains 1,000,001 data rows across two sheets. The first page ends with ID 999999. The second page contains ID 1000000. The Summary sheet contains the total. Pass an optional second argument to change the row count. The writer uses one iterator and repeats the frozen, filterable header on each data sheet. See [larger runs](../benchmarks/README.md).
 
 ## Component composition
 
@@ -66,7 +72,7 @@ the example output, so run it in a scratch build directory.
 java -Xmx32m -cp target/examples:target/classes:examples DeliveryReport XLSB 1000000
 ```
 
-The example supports up to 1,048,575 detail rows plus its header. Partition larger exports before rendering.
+The example supports up to 1,048,575 detail rows plus its header. For larger exports, use the hybrid pattern to keep the XML cover and page the Java detail section.
 
 ## Encrypted delivery with protected, filterable cells
 

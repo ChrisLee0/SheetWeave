@@ -4,10 +4,10 @@ import java.util.Map;
 import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
 final class CellXml {
-    static void append(StringBuilder row, String address, Object value, Map<String, String> style, int id) {
+    static void append(StringBuilder row, int index, int col, Object value, Map<String, String> style, int id) {
         int start = row.length();
         try {
-            appendValue(row, address, value, style, id);
+            appendValue(row, index, col, value, style, id);
         } catch (RuntimeException failure) {
             // Keep the row well-formed if a direct caller handles a bad value and continues.
             row.setLength(start);
@@ -15,8 +15,8 @@ final class CellXml {
         }
     }
 
-    private static void appendValue(StringBuilder row, String address, Object value, Map<String, String> style, int id) {
-        row.append("<c r='").append(address).append("' s='").append(id).append("'");
+    private static void appendValue(StringBuilder row, int index, int col, Object value, Map<String, String> style, int id) {
+        SheetData.appendRef(row.append("<c r='"), index, col).append("' s='").append(id).append("'");
         if (value instanceof Formula) {
             Formula f=(Formula)value;
             Object result=f.cached;
@@ -31,7 +31,11 @@ final class CellXml {
         } else if (value instanceof Boolean) {
             row.append(" t='b'><v>").append((Boolean) value ? 1 : 0).append("</v></c>");
         } else if (value instanceof Number) {
-            row.append("><v>").append(value).append("</v></c>");
+            row.append("><v>");
+            if (value instanceof Integer) row.append((int) value);
+            else if (value instanceof Long) row.append((long) value);
+            else row.append(value);
+            row.append("</v></c>");
         } else if (value instanceof RichText) {
             row.append(" t='inlineStr'><is>").append(((RichText) value).xml(style)).append("</is></c>");
         } else {

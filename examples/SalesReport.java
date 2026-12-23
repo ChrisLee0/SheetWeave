@@ -1,5 +1,4 @@
 import io.github.chrislee0.sheetweave.SheetWeave;
-import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,11 +13,9 @@ public class SalesReport {
         orders.add(order("客户 B", "800.00"));
         String template = new String(Files.readAllBytes(Paths.get("examples/sales/sales.sw.xml")), StandardCharsets.UTF_8);
         String stylesheet = new String(Files.readAllBytes(Paths.get("examples/sales/sales.scss")), StandardCharsets.UTF_8);
-        Files.createDirectories(Paths.get("target"));
-        try (OutputStream output = Files.newOutputStream(Paths.get("target/sales.xlsx"))) {
-            SheetWeave.create().template(template).stylesheet(stylesheet)
-                .bind("orders", orders).bind("showNote", true).bind("note", "已复核").writeTo(output);
-        }
+        SheetWeave.create().template(template).stylesheet(stylesheet)
+            .bind("orders", orders).bind("showNote", true).bind("note", "已复核")
+            .writeTo(Paths.get("target/sales.xlsx"));
         System.out.println("Generated target/sales.xlsx");
     }
     private static Map<String, Object> order(String customer, String amount) {

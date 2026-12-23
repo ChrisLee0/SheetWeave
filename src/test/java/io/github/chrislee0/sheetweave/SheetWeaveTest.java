@@ -235,7 +235,7 @@ public class SheetWeaveTest {
     @Test public void directRichRowsAndErrorChecks() throws Exception {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         try (XlsxWriter book=new XlsxWriter(out)) {
-            XlsxWriter.Sheet sheet=book.sheet("Report").hideGridLines().freeze(1,1);
+            Sheet sheet=book.sheet("Report").hideGridLines().freeze(1,1);
             sheet.row(Cell.of(RichText.create().append("X",f->f.family("Arial").bold().italic().fontSize(16)))
                 .attribute("color","#123456"));
             sheet.ignoreErrors("a1",IgnoredError.FORMULA).ignoreErrors("A1",IgnoredError.EVAL_ERROR);
@@ -386,7 +386,7 @@ public class SheetWeaveTest {
         try (XlsxWriter book = new XlsxWriter(out)) {
             book.sheet("First").width(12).freezeTopRow().row("Title");
             book.sheet("Three").freeze(2, 1).freezeTopRow(3).row("Title");
-            XlsxWriter.Sheet sheet = book.sheet("Clear").freeze(1, 2).freezeTopRow(0);
+            Sheet sheet = book.sheet("Clear").freeze(1, 2).freezeTopRow(0);
             for (int invalid : new int[]{-1, 1048576}) {
                 try { sheet.freezeTopRow(invalid); fail(); }
                 catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("freeze")); }
@@ -419,7 +419,7 @@ public class SheetWeaveTest {
     @Test public void widthUnitsAndBounds() throws Exception {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         try (XlsxWriter book=new XlsxWriter(out)) {
-            XlsxWriter.Sheet s=book.sheet("Data");
+            Sheet s=book.sheet("Data");
             for (double value:new double[]{0,-1,254.30,255,Double.NaN,Double.POSITIVE_INFINITY}) {
                 try { s.width(12,value); fail(); } catch(SheetWeaveException expected) { }
             }
@@ -532,7 +532,7 @@ public class SheetWeaveTest {
     @Test public void rejectedValueDoesNotLeavePartialXmlWhenCallerContinues() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (XlsxWriter book = new XlsxWriter(out)) {
-            XlsxWriter.Sheet sheet = book.sheet("Data");
+            Sheet sheet = book.sheet("Data");
             try { sheet.row(Double.NaN); fail(); }
             catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("finite")); }
             sheet.row("next");
@@ -714,7 +714,7 @@ public class SheetWeaveTest {
         for (ExcelFormat fmt:ExcelFormat.values()) {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try (WorkbookWriter book=fmt.writer(out)) {
-                WorkbookWriter.Sheet sheet=book.sheet("Links");
+                Sheet sheet=book.sheet("Links");
                 Cell link=Cell.link("https://example.org");
                 for (int i=0;i<=65530;i++) sheet.row(link);
                 sheet.row(Cell.nativeLink("https://example.org"));

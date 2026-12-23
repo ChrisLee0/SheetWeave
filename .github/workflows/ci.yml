@@ -16,3 +16,13 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: maven
       - run: mvn -B -ntp verify
+      - name: Compile and exercise the public examples
+        run: |
+          mkdir -p target/examples
+          javac -encoding UTF-8 -cp target/classes -d target/examples examples/*.java
+          export CLASSPATH=target/examples:target/classes:examples
+          java QuickStart
+          java HybridReport
+          java XmlLinkReport
+          java -Xmx32m StreamingReport XLSX 5000
+          java -Xmx32m StreamingReport XLSB 5000

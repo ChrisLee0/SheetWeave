@@ -26,10 +26,21 @@ final class RowFlow {
         void height(int points) { height=Math.max(height,points); }
     }
 
+    static void write(Sheet sheet, int first, Cursor cursor, boolean preserveEmptyRows) {
+        Line line = new Line();
+        line.row = first;
+        while (cursor.next(line)) {
+            check(line.row < TableLayout.MAX_ROWS, "Excel row limit exceeded");
+            if (preserveEmptyRows || line.height > 0) sheet.height(line.row, line.height);
+            line.height = 0;
+            line.row++;
+        }
+    }
+
     static final class Lane {
-        final WorkbookWriter.Sheet sheet;
+        final Sheet sheet;
         final int offset, columns;
-        Lane(WorkbookWriter.Sheet sheet, int offset, int columns) {
+        Lane(Sheet sheet, int offset, int columns) {
             this.sheet=sheet;
             this.offset=offset;
             this.columns=columns;

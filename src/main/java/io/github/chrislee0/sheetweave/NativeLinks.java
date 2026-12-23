@@ -8,10 +8,7 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 /** Hyperlinks follow sheet data. Keep a compact per-sheet log, never the cell objects. */
 final class NativeLinks implements Closeable {
     static final int LIMIT=65530;
-    private static final class Buffer extends ByteArrayOutputStream {
-        InputStream read() { return new ByteArrayInputStream(buf,0,count); }
-    }
-    private final Buffer buffer=new Buffer();
+    private final ReplayBuffer buffer=new ReplayBuffer();
     private final DataOutputStream entries=new DataOutputStream(new DeflaterOutputStream(buffer));
     private int count;
     boolean external;
@@ -24,7 +21,7 @@ final class NativeLinks implements Closeable {
             int split=location.lastIndexOf('!');
             String cell=location.substring(split+1);
             check(cell.matches("(?i)\\$?[a-z]{1,3}\\$?[1-9][0-9]{0,6}"),"Expected an internal A1 cell address");
-            WorkbookWriter.Range.parse(cell.replace("$",""));
+            Range.parse(cell.replace("$",""));
             if (split>=0) {
                 String name=location.substring(0,split);
                 if (name.startsWith("'") && name.endsWith("'") && name.length()>=2)
