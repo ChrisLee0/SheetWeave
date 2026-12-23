@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>io.github.chrislee0</groupId>
+  <groupId>io.github.doc-weave-kit</groupId>
   <artifactId>sheetweave</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <name>SheetWeave</name>
   <description>Java 8 Excel reports with HTML-style tables and nested SCSS-style rules, using native XLSX and XLSB writers.</description>
-  <url>https://github.com/ChrisLee0/SheetWeave</url>
+  <url>https://github.com/Doc-Weave-Kit/SheetWeave</url>
   <licenses><license><name>MIT License</name><url>https://opensource.org/license/mit</url><distribution>repo</distribution></license></licenses>
+  <scm>
+    <connection>scm:git:https://github.com/Doc-Weave-Kit/SheetWeave.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/Doc-Weave-Kit/SheetWeave.git</developerConnection>
+    <url>https://github.com/Doc-Weave-Kit/SheetWeave</url>
+  </scm>
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>8</maven.compiler.release>

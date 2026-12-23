@@ -57,7 +57,7 @@ After installing locally, add this dependency to your application's `pom.xml`. O
 
 ```xml
 <dependency>
-    <groupId>io.github.chrislee0</groupId>
+    <groupId>io.github.doc-weave-kit</groupId>
     <artifactId>sheetweave</artifactId>
     <version>0.1.0-SNAPSHOT</version>
 </dependency>

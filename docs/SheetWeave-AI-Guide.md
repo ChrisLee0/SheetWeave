@@ -11,7 +11,7 @@ description: 使用 SheetWeave 为 Java 项目生成或审查 XLSX、XLSB 导出
 
 - 能访问项目时，先查实际依赖、公开方法、XSD 和测试。以目标项目锁定的版本为准。缺少新 API 时可退回 `header(...)` 加逐行 `row(...)`，或普通 XML 表格。不要擅自升级依赖。
 - 离线时以本文的完整示例为起点，明确版本假设。不要编造方法、DTO 字段、SQL 表名或测试结果。需求缺少关键口径时先问，非关键项给出合理默认值。
-- 目标为 Java 8 及以上。库坐标为 `io.github.chrislee0:sheetweave:0.1.0-SNAPSHOT`。若尚未发布到可用仓库，可在对应版本库根目录执行 `mvn clean install`。业务项目只需依赖 SheetWeave。不要引入 POI、EasyExcel 或额外模板引擎。
+- 目标为 Java 8 及以上。库坐标为 `io.github.doc-weave-kit:sheetweave:0.1.0-SNAPSHOT`。若尚未发布到可用仓库，可在对应版本库根目录执行 `mvn clean install`。业务项目只需依赖 SheetWeave。不要引入 POI、EasyExcel 或额外模板引擎。
 - 本文覆盖新建 XLSX 和 XLSB。可以写公式和可选缓存结果，库不求值，也不读取或修改已有工作簿。只有 Java 分页明细入口会自动拆表。
 
 ## 1. 从需求选择实现
@@ -315,4 +315,4 @@ Java 和 XML 的 `writeTo(OutputStream)` 默认直接流式输出，调用方关
 
 ## 8. 源码与示例
 
-[中文 README](https://github.com/ChrisLee0/SheetWeave/blob/main/README.zh-CN.md) · [混合报表](https://github.com/ChrisLee0/SheetWeave/blob/main/examples/HybridReport.java) · [完整示例目录](https://github.com/ChrisLee0/SheetWeave/tree/main/examples) · [模板 XSD](https://github.com/ChrisLee0/SheetWeave/blob/main/src/main/resources/sheetweave.xsd) · [Java API](https://github.com/ChrisLee0/SheetWeave/tree/main/src/main/java/io/github/chrislee0/sheetweave)
+[中文 README](https://github.com/Doc-Weave-Kit/SheetWeave/blob/main/README.zh-CN.md) · [混合报表](https://github.com/Doc-Weave-Kit/SheetWeave/blob/main/examples/HybridReport.java) · [完整示例目录](https://github.com/Doc-Weave-Kit/SheetWeave/tree/main/examples) · [模板 XSD](https://github.com/Doc-Weave-Kit/SheetWeave/blob/main/src/main/resources/sheetweave.xsd) · [Java API](https://github.com/Doc-Weave-Kit/SheetWeave/tree/main/src/main/java/io/github/chrislee0/sheetweave)
