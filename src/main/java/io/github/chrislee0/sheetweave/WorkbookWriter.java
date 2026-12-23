@@ -16,6 +16,7 @@ public abstract class WorkbookWriter implements Closeable {
     private static final String RELS = "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>";
     final ZipOutputStream zip;
     private final Writer out;
+    final DropdownLists lists=new DropdownLists();
     final List<String> names = new ArrayList<>();
     private final String extension;
     private boolean closed;
@@ -95,6 +96,8 @@ public abstract class WorkbookWriter implements Closeable {
         try (Writer sink = out) {
             check(current != null, "At least one sheet is required");
             current.finish();
+            lists.finish(this);
+            if (lists.hidden>=0) current.finish();
             part("_rels/.rels", RELS+link(1,"officeDocument","xl/workbook"+extension)
                 +(properties.isEmpty()?"":link(2,"custom-properties","docProps/custom.xml"))+"</Relationships>");
             StringBuilder types = new StringBuilder("<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'>"
@@ -213,6 +216,28 @@ public abstract class WorkbookWriter implements Closeable {
             data.filter = range;
             data.header = header;
             return this;
+        }
+
+        /** Apply validation to a rectangle without creating any cells. */
+        public Sheet dropdown(String range, Dropdown dropdown) {
+            active();
+            Range parsed=Range.parse(range);
+            Objects.requireNonNull(dropdown);
+            DropdownLists.Rule rule=data.dropdowns.computeIfAbsent(dropdown,d -> {
+                check(data.dropdowns.size()<65534,"Too many validation rules");
+                return lists.register(d,".bin".equals(extension));
+            });
+            rule.add(parsed);
+            return this;
+        }
+
+        public Sheet dropdownColumn(String column, int firstRow, Dropdown dropdown) {
+            check(column.matches("[A-Za-z]{1,3}"),"Expected Excel column letters");
+            return dropdown(column+firstRow+":"+column+MAX_ROWS,dropdown);
+        }
+
+        public Sheet dropdownColumn(String column, Dropdown dropdown) {
+            return dropdownColumn(column,1,dropdown);
         }
 
         private static final String FULL_SHEET = "A1:XFD1048576";

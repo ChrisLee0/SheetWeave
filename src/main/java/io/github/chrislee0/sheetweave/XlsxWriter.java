@@ -22,9 +22,16 @@ public final class XlsxWriter extends WorkbookWriter {
     @Override void writeWorkbook() {
         emit("<workbook xmlns='"+MAIN+"' xmlns:r='"+REL+"'><sheets>");
         for (int i=1; i<=names.size(); i++) {
-            emit("<sheet name='"+escape(names.get(i-1))+"' sheetId='"+i+"' r:id='rId"+i+"'/>");
+            emit("<sheet name='"+escape(names.get(i-1))+"'"+(i-1==lists.hidden ? " state='hidden'" : "")+" sheetId='"+i+"' r:id='rId"+i+"'/>");
         }
-        emit("</sheets></workbook>");
+        emit("</sheets>");
+        if (!lists.names.isEmpty()) {
+            emit("<definedNames>");
+            for (DropdownLists.Name n:lists.names.values())
+                emit("<definedName name='"+n.name+"'>"+escape(n.formula(names))+"</definedName>");
+            emit("</definedNames>");
+        }
+        emit("</workbook>");
     }
 
     private static String rgb(String color) { return " rgb='FF"+color.substring(1)+"'/>"; }
@@ -63,11 +70,11 @@ public final class XlsxWriter extends WorkbookWriter {
         for (Styles.Xf xf : styles.records) {
             emit("<xf xfId='0' fontId='"+xf.font+"' fillId='"+xf.fill+"' borderId='"+xf.border
                 +"' applyBorder='1' numFmtId='"+xf.format+"' applyFont='1' applyFill='1' applyNumberFormat='1'"
-                +" applyAlignment='1'><alignment");
+                +" applyAlignment='1'"+(xf.unlocked ? " applyProtection='1'" : "")+"><alignment");
             if (xf.wrap!=null) emit(" wrapText='"+xf.wrap+"'");
             if (xf.horizontal!=null) emit(" horizontal='"+xf.horizontal+"'");
             if (xf.vertical!=null) emit(" vertical='"+xf.vertical.replace("middle","center")+"'");
-            emit("/></xf>");
+            emit(xf.unlocked ? "/><protection locked='0'/></xf>" : "/></xf>");
         }
         emit("</cellXfs><cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles></styleSheet>");
     }
@@ -130,6 +137,20 @@ public final class XlsxWriter extends WorkbookWriter {
             }
             if (filter != null) emit("<autoFilter ref='"+filter.address+"'/>");
             if (mergeCount>0) emit("<mergeCells count='"+mergeCount+"'>"+merges+"</mergeCells>");
+            if (!dropdowns.isEmpty()) {
+                emit("<dataValidations count='"+dropdowns.size()+"'>");
+                for (DropdownLists.Rule rule:dropdowns.values()) {
+                    Dropdown d=rule.dropdown;
+                    java.util.StringJoiner refs=new java.util.StringJoiner(" ");
+                    for (Range r:rule.ranges) refs.add(r.address);
+                    emit("<dataValidation type='list' errorStyle='stop' showErrorMessage='1' allowBlank='"
+                        +(d.allowBlank ? 1 : 0)+"' sqref='"+refs+"'");
+                    if (d.message!=null) emit(" errorTitle='"+escape(d.title)+"' error='"+escape(d.message)+"'");
+                    emit("><formula1>"+escape(rule.name==null ? d.source.inline : rule.name.name)
+                        +"</formula1></dataValidation>");
+                }
+                emit("</dataValidations>");
+            }
             if (!ignored.isEmpty()) {
                 emit("<ignoredErrors>");
                 ignored.forEach((range,entry)->{

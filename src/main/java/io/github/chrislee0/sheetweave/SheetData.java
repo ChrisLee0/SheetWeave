@@ -8,6 +8,7 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
 /** Shared normalization before format-specific serialization. */
 abstract class SheetData implements AutoCloseable {
+    final Map<Dropdown,DropdownLists.Rule> dropdowns=new LinkedHashMap<>();
     WorkbookWriter.Range declared, filter;
     boolean filterEnabled, protectedSheet;
     int header = -1;

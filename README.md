@@ -8,6 +8,7 @@ Generate Excel `.xlsx` and `.xlsb` reports in Java 8 with no runtime dependencie
 
 | Task | Guide |
 |---|---|
+| Reuse dropdowns and reject invalid input | [Dropdowns](#dropdowns) |
 | Encrypt files, protect sheets and filter rows | [Protection](#protection) |
 | Define headers and fields together, alternate row colors | [Details](#details) |
 | Compose reports and stream side by side | [Components](#components) |
@@ -615,6 +616,44 @@ For selective checks, supply both range and type before switching sheets. Repeat
 | `CALCULATED_COLUMN` | `calculatedColumn` | Inconsistent calculated column |
 
 These flags control Excel indicators only. They do not fix data or suppress Java exceptions. Formula creation and structured Excel tables are unsupported.
+
+<a id="dropdowns"></a>
+
+## Dropdown lists and error messages
+
+[DropdownReport.java](examples/DropdownReport.java) demonstrates two alternatives. Choose a target range once, outside the data loop. Use `dropdownColumn("B", status)` for all of B, or start at row 2 to skip a header. For a generated table, attach the rule to the column instead. The writer discovers the exact body range in one pass and skips empty bodies.
+
+```java
+Dropdown status = Dropdown.of("Pending", "Shipped", "Delivered")
+    .shared().error("Invalid status", "Select a status from the list.");
+sheet.dropdownColumn("B", 2, status)
+     .dropdown("D2:D500", status);
+```
+
+```java
+Details<Order> columns = Details.<Order>create()
+    .column("Order ID", 18, Order::getId)
+    .column("Status", 20, Order::getStatus).dropdown(status).unlocked();
+sheet.protect().blocks(columns.rows(orders));
+```
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:sheet name="Orders">
+    <sw:dropdown range="D2:D1048576" options="statuses"/>
+    <sw:details data="orders">
+      <sw:column header="Order ID" field="id" width="18"/>
+      <sw:column header="Status" field="status" dropdown="statuses" width="20"/>
+    </sw:details>
+  </sw:sheet>
+</sw:workbook>
+```
+
+- Bind the XML example with `.bind("statuses", status).bind("orders", orders)`. A String array or Iterable of strings also works. Prefer a single immutable Dropdown to avoid rebuilding option lists, especially with single-use sources.
+- One rule can cover multiple ranges. Equal rules are grouped within a sheet. Use disjoint targets. Up to 1,024 separate ranges per rule and 32,767 nonempty strings per source are supported. Use `.allowBlank(false)` to turn off Excel's Ignore blank option. Invalid typed input triggers a Stop alert. Custom title and message lengths are limited to 32 and 225 UTF-16 units. Existing values, imports and pasted data need separate business validation.
+- Short, simple XLSX lists are inline. Lists exceeding 255 characters including separators, or containing commas, quotes, semicolons or line breaks, use named ranges. XLSB and `.shared()` always use references. Equal shared options in the same order are stored once per workbook, even with different error messages. A single hidden sheet is appended at close. Hiding does not provide confidentiality.
+- Already have a list? `Dropdown.fromRange("Catalog", "A2:A20")` references an existing row or column, even on a later sheet. No extra sheet is needed. Supply A1 coordinates without dollar signs and omit headers.
+- Validation does not unlock protected cells. Opt in using `Cell.of(value).unlocked()`, `Details.unlocked()` or SCSS `-excel-locked: false`. This only affects cells actually written. A whole-column rule alone does not make unused locked rows editable.
 
 <a id="protection"></a>
 

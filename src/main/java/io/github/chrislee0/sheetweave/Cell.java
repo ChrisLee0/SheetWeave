@@ -16,6 +16,9 @@ public final class Cell {
     public Cell dateFormat(String code) {
         return numberFormat(code);
     }
+    /** Allow edits to this cell when the sheet is protected. */
+    public Cell unlocked() { return attribute("-excel-locked","false"); }
+
     public Cell attribute(String name,String value) {
         attributes.put(Styles.canonicalKey(Objects.requireNonNull(name)),Objects.requireNonNull(value));
         return this;

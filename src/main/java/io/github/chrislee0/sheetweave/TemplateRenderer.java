@@ -159,6 +159,14 @@ final class TemplateRenderer {
                         lanes.add(blocks(children(child),parent,styles,declared));
                     }
                     return horizontal(lanes,widths,integer(e,"gap",0));
+                case "dropdown":
+                    String target=e.getAttribute("range");
+                    WorkbookWriter.Range.parse(target);
+                    Expressions.Value options=Expressions.value(e.getAttribute("options"));
+                    return (scope,lane) -> {
+                        lane.sheet.dropdown(target,Dropdown.resolve(options.get(scope.values)));
+                        return EMPTY;
+                    };
                 case "ignore-error":
                     check(e.hasAttribute("range") == e.hasAttribute("type"),
                         "Specify both range and type on sw:ignore-error or omit both");

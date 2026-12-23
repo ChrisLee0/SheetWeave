@@ -145,6 +145,23 @@ final class XlsbSheet extends SheetData {
             merges.flush(book.zip);
             out.empty(0xb2);
         }
+        if (!dropdowns.isEmpty()) {
+            out.header(573,18).u16(0).u32(0).u32(0).u32(0).u32(dropdowns.size());
+            Biff12 body=new Biff12();
+            for (DropdownLists.Rule rule:dropdowns.values()) {
+                Dropdown d=rule.dropdown;
+                body.u32(3 | (d.allowBlank ? 1<<8 : 0) | (1<<19)).u32(rule.ranges.size());
+                for (WorkbookWriter.Range r:rule.ranges) body.range(r.top,r.bottom,r.left,r.right);
+                if (d.message==null) body.u32(-1).u32(-1);
+                else body.string(d.title).string(d.message);
+                body.u32(-1).u32(-1); // no input prompt
+                body.u32(5).u8(0x23).u32(rule.name.index).u32(0); // PtgName
+                body.u32(0).u32(0); // no second formula
+                out.record(64,body);
+                if (out.size()>=32768) out.flush(book.zip);
+            }
+            out.empty(574);
+        }
         if (!ignored.isEmpty()) {
             out.empty(0x288); // BrtBeginCellIgnoreECs
             for (WorkbookWriter.Range range : ignored.values()) {

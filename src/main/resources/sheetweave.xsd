@@ -137,6 +137,13 @@
   <xs:complexType name="Sheet">
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:group ref="sw:Block"/>
+      <xs:element name="dropdown" form="qualified">
+        <xs:annotation><xs:documentation>为矩形范围添加列表验证。options 绑定 Dropdown 或字符串列表。</xs:documentation></xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="range" type="sw:Range" use="required"/>
+          <xs:attribute name="options" type="sw:Expression" use="required"/>
+        </xs:complexType>
+      </xs:element>
       <xs:element name="ignore-error" form="qualified">
         <xs:annotation><xs:documentation>同时省略 range 和 type 时忽略当前工作表的所有检查提示。指定范围时必须同时指定检查类型。不会修改数据。</xs:documentation></xs:annotation>
         <xs:complexType>
@@ -198,6 +205,9 @@
       <xs:element name="column" form="qualified" maxOccurs="unbounded">
         <xs:complexType>
           <xs:attribute name="header" type="xs:string" use="required"/>
+          <xs:attribute name="dropdown" type="sw:Expression">
+            <xs:annotation><xs:documentation>绑定 Dropdown 或字符串列表，自动应用于当前列的数据行。</xs:documentation></xs:annotation>
+          </xs:attribute>
           <xs:attribute name="field" use="required">
             <xs:annotation><xs:documentation>相对于单条记录的字段路径，例如 owner.name。</xs:documentation></xs:annotation>
             <xs:simpleType><xs:restriction base="xs:string">

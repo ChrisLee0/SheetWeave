@@ -573,4 +573,84 @@ public class SheetWeaveTest {
             assertTrue(xml.contains("hashValue=") && xml.contains("<autoFilter ref='A1:A1'/>"));
         }
     }
+
+    @Test public void wholeColumnsUseOneInlineRuleAndNoBlankCells() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (WorkbookWriter book=new XlsxWriter(out)) {
+            Dropdown choices=Dropdown.of("North","South").error("A&B","Choose <one>").allowBlank(false);
+            book.sheet("Orders").row("ID","Source","Destination").dropdownColumn("B",2,choices)
+                .dropdownColumn("C",2,choices).ignoreErrors();
+        }
+        String xml=part(out.toByteArray(),"worksheets/sheet1.xml");
+        assertEquals(1,xml.split("<row ").length-1);
+        assertTrue(xml.contains("sqref='B2:B1048576 C2:C1048576'"));
+        assertTrue(xml.contains("allowBlank='0'") && xml.contains("errorTitle='A&amp;B'"));
+        assertTrue(xml.contains("error='Choose &lt;one&gt;'") && xml.contains("showErrorMessage='1'"));
+        assertTrue(xml.contains("&quot;North,South&quot;"));
+        assertTrue(xml.indexOf("<dataValidations ")<xml.indexOf("<ignoredErrors>"));
+        assertFalse(part(out.toByteArray(),"workbook.xml").contains("definedNames"));
+    }
+
+    @Test public void sharedSourcesUseOneHiddenSheetAndAvoidNameCollisions() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        List<String> values=new ArrayList<>(Arrays.asList("East, West","A&B"));
+        Dropdown first=Dropdown.of(values);
+        values.clear();
+        try (WorkbookWriter book=new XlsxWriter(out)) {
+            book.sheet("_SW_LISTS").dropdown("A1:A3",first)
+                .dropdown("B1:B4",Dropdown.of(String.join("",Collections.nCopies(256,"x"))));
+            book.sheet("Other").dropdown("C1",Dropdown.of("East, West","A&B").error("Title","Message"));
+        }
+        String book=part(out.toByteArray(),"workbook.xml");
+        assertTrue(book.contains("name='_sw_lists_2' state='hidden'"));
+        assertEquals(2,book.split("<definedName ").length-1);
+        assertTrue(book.contains("!$A$1:$A$2") && book.contains("!$A$3:$A$3"));
+        assertTrue(part(out.toByteArray(),"worksheets/sheet2.xml").contains("<formula1>_sw_list_1</formula1>"));
+        String source=part(out.toByteArray(),"worksheets/sheet3.xml");
+        assertEquals(1,source.split("East, West").length-1);
+        assertTrue(source.contains("A&amp;B"));
+    }
+
+    @Test public void namedSourceCanUseAnExistingSheetWrittenLater() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (WorkbookWriter book=new XlsxWriter(out)) {
+            book.sheet("Orders").dropdown("C2:C50",Dropdown.fromRange("Team's list","B2:B3"));
+            book.sheet("Team's list").row("","Item").row("","A").row("","B");
+        }
+        String xml=part(out.toByteArray(),"workbook.xml");
+        assertTrue(xml.contains("Team&apos;&apos;s list&apos;!$B$2:$B$3"));
+        assertFalse(xml.contains("state='hidden'"));
+        assertThrows(SheetWeaveException.class,()->Dropdown.fromRange("Source","A1:B2"));
+        assertThrows(SheetWeaveException.class,()->Dropdown.of());
+        assertThrows(SheetWeaveException.class,()->Dropdown.of("A").error("",""));
+    }
+
+    @Test public void detailDropdownUsesOnlyItsOwnBodyRows() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        Details<String> layout=Details.<String>create().column("State",18,x->x)
+            .dropdown(Dropdown.of("A","B")).unlocked();
+        try (WorkbookWriter book=new XlsxWriter(out)) {
+            book.sheet("Test").protect().title("Title",3).blocks(RowBlock.horizontal(1,
+                RowBlock.lane(1,RowBlock.rows(Arrays.asList(new Object[]{1},new Object[]{2},new Object[]{3}))),
+                RowBlock.lane(1,layout.rows(Collections.singletonList("A"))))).row("Total");
+        }
+        assertTrue(part(out.toByteArray(),"worksheets/sheet1.xml").contains("sqref='C3:C3'"));
+        assertTrue(part(out.toByteArray(),"styles.xml").contains("<protection locked='0'/>"));
+    }
+
+    @Test public void templateDropdownBindingsAreIsolatedBetweenRenders() throws Exception {
+        CompiledTemplate plan=SheetWeave.create().template(wrap(
+            "<sw:dropdown range='D2:D9' options='options'/><sw:details data='rows'>"
+            +"<sw:column header='Status' field='state' dropdown='options'/></sw:details>")).compile();
+        for (String option:Arrays.asList("One","Two")) {
+            byte[] bytes=plan.render().bind("options",Dropdown.of(option))
+                .bind("rows",Collections.singletonList(Collections.singletonMap("state",option))).build();
+            String xml=part(bytes,"worksheets/sheet1.xml");
+            assertTrue(xml.contains("D2:D9 A2:A2"));
+            assertTrue(xml.contains("&quot;"+option+"&quot;"));
+        }
+        String empty=part(plan.render().bind("options",Arrays.asList("A","B"))
+            .bind("rows",Collections.emptyList()).build(),"worksheets/sheet1.xml");
+        assertTrue(empty.contains("sqref='D2:D9'"));
+    }
 }

@@ -21,6 +21,7 @@ public final class Details<T> {
     }
 
     private final List<Column<T>> columns=new ArrayList<>();
+    private final Map<Integer,Expressions.Value> dropdowns=new LinkedHashMap<>();
     private RowBands bands=new RowBands();
     private int headerHeight, rowHeight;
     private Details() {}
@@ -43,6 +44,19 @@ public final class Details<T> {
     public Details<T> align(String alignment) {
         check(Arrays.asList("left","center","right").contains(alignment),"Invalid column alignment");
         current().put("text-align",alignment);
+        return this;
+    }
+
+    /** Apply to the body of the last column, excluding the header and following blocks. */
+    public Details<T> dropdown(Dropdown rule) {
+        Objects.requireNonNull(rule);
+        current();
+        dropdowns.put(columns.size()-1, model -> rule);
+        return this;
+    }
+
+    public Details<T> unlocked() {
+        current().put("-excel-locked","false");
         return this;
     }
 
@@ -84,6 +98,8 @@ public final class Details<T> {
             Map<String,String> th=styles.resolve(new StyleNode("th","",c.getAttribute("header-class"),head));
             Map<String,String> td=styles.resolve(new StyleNode("td","",c.getAttribute("class"),body));
             details.columns.add(new Column<>(header,Expressions.field(c.getAttribute("field")),th,td));
+            if (c.hasAttribute("dropdown"))
+                details.dropdowns.put(details.columns.size()-1,Expressions.value(c.getAttribute("dropdown")));
             if (c.hasAttribute("align")) details.align(c.getAttribute("align"));
             if (c.hasAttribute("format")) details.format(c.getAttribute("format"));
         }
@@ -100,6 +116,7 @@ public final class Details<T> {
             odd.add(bands.apply(style,true));
             even.add(bands.apply(style,false));
         }
+        Map<Integer,Expressions.Value> rules=new LinkedHashMap<>(dropdowns);
         int titlePoints=headerHeight, bodyPoints=rowHeight;
         return (scope,lane) -> {
             lane.fit(layout.size());
@@ -107,7 +124,10 @@ public final class Details<T> {
                 double width=layout.get(i).header.raw;
                 if (width!=0) lane.sheet.headerWidth(lane.offset+i+1,width);
             }
+            Map<Integer,Dropdown> bound=new LinkedHashMap<>();
+            rules.forEach((col,value) -> bound.put(lane.offset+col,Dropdown.resolve(value.get(scope.values))));
             return new Cursor() {
+                int firstBody;
                 boolean header=true, first=true;
                 Iterator<? extends T> iterator;
                 public boolean next(Line line) {
@@ -116,12 +136,17 @@ public final class Details<T> {
                             Column<T> col=layout.get(i);
                             lane.sheet.cell(line.row,lane.offset+i,col.header.label,col.title,1,1);
                         }
+                        firstBody=line.row+1;
                         header=false;
                         line.height(titlePoints);
                         return true;
                     }
                     if (iterator==null) iterator=source.apply(scope).iterator();
-                    if (!iterator.hasNext()) return false;
+                    if (!iterator.hasNext()) {
+                        if (line.row>firstBody) bound.forEach((col,rule) -> lane.sheet.dropdown(
+                            SheetData.ref(firstBody,col)+":"+SheetData.ref(line.row-1,col),rule));
+                        return false;
+                    }
                     T item=iterator.next();
                     List<Map<String,String>> styles=first ? odd : even;
                     first=!first;

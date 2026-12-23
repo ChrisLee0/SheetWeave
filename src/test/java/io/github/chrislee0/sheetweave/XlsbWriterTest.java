@@ -327,4 +327,37 @@ public class XlsbWriterTest {
         for (int value:new int[]{0,1,0,1}) assertEquals(value,filter.getInt());
         assertEquals(0,one(sheet,162).remaining());
     }
+
+    @Test public void binaryDropdownUsesNameAndOneHiddenSource() throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (WorkbookWriter book=new XlsbWriter(out)) {
+            Dropdown choices=Dropdown.of("North","South").error("Invalid","Pick one");
+            book.sheet("Orders").dropdownColumn("B",2,choices).row("Order","Warehouse")
+                .row(1,Cell.of("North").unlocked()).protect();
+            book.sheet("Second").dropdown("A2:A5",choices);
+        }
+        Map<String,byte[]> parts=unzip(out.toByteArray());
+        byte[] book=parts.get("xl/workbook.bin"), sheet=parts.get(SHEET);
+        assertEquals(1,records(book,0x9c).get(2).getInt(0));
+        ByteBuffer name=one(book,39);
+        assertEquals("_sw_list_1",text(name,9));
+        assertEquals(15,name.getInt());
+        assertEquals(0x3b,name.get());
+        assertEquals(2,name.getShort());
+        assertEquals(2,one(book,362).getInt(32));
+        assertEquals(1,one(sheet,573).getInt(14));
+        ByteBuffer rule=one(sheet,64);
+        assertEquals(0x80103,rule.getInt());
+        for (int expected:new int[]{1,1,1048575,1,1}) assertEquals(expected,rule.getInt());
+        assertEquals("Invalid",text(rule,24));
+        assertEquals("Pick one",text(rule,rule.position()));
+        assertEquals(-1,rule.getInt());
+        assertEquals(-1,rule.getInt());
+        assertEquals(5,rule.getInt());
+        assertEquals(0x23,rule.get());
+        assertEquals(1,rule.getInt());
+        assertEquals(2,records(parts.get("xl/worksheets/sheet3.bin"),6).size());
+        List<ByteBuffer> styles=records(parts.get("xl/styles.bin"),0x2f);
+        assertEquals(0,styles.get(styles.size()-1).get(13)&16);
+    }
 }

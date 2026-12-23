@@ -49,11 +49,27 @@ public final class XlsbWriter extends WorkbookWriter {
         book.empty(0x8f); // BrtBeginBundleShs
         Biff12 sheet = new Biff12();
         for (int i=1; i<=names.size(); i++) {
-            sheet.u32(0).u32(i).string("rId"+i).string(names.get(i-1));
+            sheet.u32(i-1==lists.hidden ? 1 : 0).u32(i).string("rId"+i).string(names.get(i-1));
             book.record(0x9c, sheet);
             if (book.size()>=32768) book.flush(zip);
         }
         book.empty(0x90);
+        if (!lists.names.isEmpty()) {
+            // BrtSupSelf, then one Xti per local sheet in workbook order.
+            book.empty(353);
+            book.empty(357);
+            book.header(362,4+12*names.size()).u32(names.size());
+            for (int i=0;i<names.size();i++) book.u32(0).u32(i).u32(i);
+            book.empty(354);
+            for (DropdownLists.Name n:lists.names.values()) {
+                Range r=n.range;
+                sheet.u32(0).u8(0).u32(-1).string(n.name)
+                    .u32(15).u8(0x3b).u16(n.sheetIndex) // PtgArea3d reference
+                    .u32(r.top).u32(r.bottom).u16(r.left).u16(r.right).u32(0).u32(-1);
+                book.record(39,sheet); // BrtName
+                if (book.size()>=32768) book.flush(zip);
+            }
+        }
         book.empty(0x84);
         book.flush(zip);
     }

@@ -80,3 +80,12 @@ java -cp target/examples:target/classes ProtectedReport XLSB
 ```
 
 Open `target/protected.xlsx` or `target/protected.xlsb` with the first password. Filter Warehouse to North to see two orders. Editing a locked cell requires unprotecting the sheet with the second password.
+
+## Reusable dropdowns
+
+```sh
+javac -encoding UTF-8 -cp target/classes -d target/examples examples/DropdownReport.java
+java -cp target/examples:target/classes DropdownReport
+```
+
+Open `target/dropdown.xlsx` or `target/dropdown.xlsb`. In Orders, only the three status cells are editable under protection. In Entry, the same options apply from B2 through the last Excel row. Type an unknown status to see the error message. The hidden list sheet contains the shared options.

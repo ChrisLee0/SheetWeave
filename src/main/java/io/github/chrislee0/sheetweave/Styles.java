@@ -79,6 +79,7 @@ final class Styles {
     static final class Xf {
         int font, fill, border, format;
         String horizontal, vertical, wrap;
+        boolean unlocked;
     }
 
     private static String option(String s,String options) {
@@ -119,6 +120,7 @@ final class Styles {
                     xf.fill=fills.computeIfAbsent(Colors.hex(v),k->fills.size()); break;
                 case "text-align": xf.horizontal=option(v,"left|center|right"); break;
                 case "vertical-align": xf.vertical=option(v,"top|middle|bottom"); break;
+                case "-excel-locked": xf.unlocked="false".equals(option(v,"true|false")); break;
                 case "-excel-wrap-text": xf.wrap=option(v,"true|false"); break;
                 case FORMAT:
                     check(!v.trim().isEmpty(), "Empty Excel format code");

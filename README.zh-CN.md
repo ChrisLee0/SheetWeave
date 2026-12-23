@@ -8,6 +8,7 @@
 
 | 我想做什么 | 从这里开始 |
 |---|---|
+| 整列下拉框、选项复用与错误消息 | [下拉框](#dropdowns) |
 | 打开密码、工作表锁定与筛选 | [保护与筛选](#protection) |
 | 一次声明表头与字段、隔行配色 | [明细表](#details) |
 | 纵向组合、横向协同、组件参数与插槽 | [组件](#components) |
@@ -619,6 +620,44 @@ Java 可以连续追加，如 `sheet.width(12).widthPixels(100).widthRaw(12)` �
 | `CALCULATED_COLUMN` | `calculatedColumn` | 计算列公式不一致 |
 
 这些枚举只写入忽略规则。当前公开 API 没有提供公式或 Excel 结构化表的创建功能。
+
+<a id="dropdowns"></a>
+
+## 下拉框和错误消息
+
+完整示例见 [DropdownReport.java](examples/DropdownReport.java)。按范围和跟随明细列是两种可选用法。范围只需在数据循环外设置一次。`dropdownColumn("B", status)` 覆盖整列，指定起始行为 2 可以跳过表头。明细列写法按实际数据行数自动确定范围，跳过表头和后续合计行，空明细不生成规则。
+
+```java
+Dropdown status = Dropdown.of("Pending", "Shipped", "Delivered")
+    .shared().error("Invalid status", "Select a status from the list.");
+sheet.dropdownColumn("B", 2, status)
+     .dropdown("D2:D500", status);
+```
+
+```java
+Details<Order> columns = Details.<Order>create()
+    .column("Order ID", 18, Order::getId)
+    .column("Status", 20, Order::getStatus).dropdown(status).unlocked();
+sheet.protect().blocks(columns.rows(orders));
+```
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:sheet name="Orders">
+    <sw:dropdown range="D2:D1048576" options="statuses"/>
+    <sw:details data="orders">
+      <sw:column header="Order ID" field="id" width="18"/>
+      <sw:column header="Status" field="status" dropdown="statuses" width="20"/>
+    </sw:details>
+  </sw:sheet>
+</sw:workbook>
+```
+
+- XML 通过 `.bind("statuses", status).bind("orders", orders)` 绑定。也可以传字符串数组或字符串 Iterable。优先复用不可变 Dropdown，避免反复复制选项或重复消费一次性数据源。
+- 同一工作表内相同规则可合并多个范围。不同规则请使用互不重叠的区域。每条规则最多 1,024 个独立区域，每份选项最多 32,767 个非空字符串。默认允许空白，使用 `.allowBlank(false)` 关闭“忽略空值”。手动输入无效值时显示停止型错误，标题和正文分别限 32 和 225 个 UTF-16 代码单元。导出前的数据、导入和粘贴仍需业务校验。
+- XLSX 的简单短列表直接内联。含分隔符在内超过 255 字符，或选项含逗号、引号、分号、换行等情况时，自动使用命名区域。XLSB 和显式 `.shared()` 均用引用。相同内容、相同顺序的共享选项在工作簿内只保存一次，即使错误消息不同也可复用。关闭工作簿时统一追加一张隐藏表。隐藏表不保密。
+- 已有选项表时可用 `Dropdown.fromRange("Catalog", "A2:A20")`，引用已有的一行或一列，允许后写来源表，无需另外生成隐藏表。使用不带美元符号的 A1 坐标并排除表头。
+- 工作表保护与数据验证彼此独立。允许修改时使用 `Cell.of(value).unlocked()`、`Details.unlocked()` 或 SCSS 的 `-excel-locked: false`。解锁只作用于实际写出的单元格，整列验证不会自动解锁空白行。
 
 <a id="protection"></a>
 
