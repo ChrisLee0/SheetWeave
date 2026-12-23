@@ -4,7 +4,28 @@
 
 Generate Excel `.xlsx` and `.xlsb` reports in Java 8 with no runtime dependencies beyond the JDK. Write rows directly when you control the data loop, or describe a report in XML and style it with nested SCSS-like rules. Both APIs support both file formats.
 
-**0.1.0-SNAPSHOT · Experimental.** SheetWeave creates new workbooks. It cannot read or edit existing Excel files. When upgrading from the Apache POI implementation, replace uses of `XSSFWorkbook` with `byte[]` from `build()` or stream with `writeTo(out)`. To preserve column widths from earlier native-writer builds, use `widthRaw` or `widths-raw`.
+**0.1.0-SNAPSHOT · Experimental.** Creates new workbooks only. [Examples](examples/README.md) · [AI guide in Chinese](docs/SheetWeave-AI-Guide.md) · [Architecture](docs/architecture.md) · [Benchmarks](benchmarks/README.md)
+
+## Export a list or cursor
+
+Define columns once. Pass a list or a single-use `Iterable<Order>` as `orders`. See [QuickStart.java](examples/QuickStart.java) for the complete Java 8 program.
+
+```java
+Details.<Order>create()
+    .column("Order", 16, o -> o.id)
+    .column("Date", 14, o -> o.day).date().center()
+    .column("Amount", 16, o -> o.amount).decimal().right()
+    .column("Tracking", 16, o -> Cell.link("https://example.org/track/" + o.id, "Track"))
+    .headerColors("#40454C", "white").striped()
+    .export("Orders", orders)
+    .writeTo(Paths.get("target/orders.xlsx"));
+```
+
+The path selects XLSX or XLSB. Each page has a frozen, filterable header and up to 1,000,000 data rows by default. To stream an HTTP response, replace the last line with `.format(ExcelFormat.XLSX).writeTo(response.getOutputStream());`. Set the download headers before writing.
+
+**Upgrading a pre-release build** · Import the top-level `io.github.chrislee0.sheetweave.Sheet` and recompile. The callback type is `WorkbookExport.Report`. `writeTo(OutputStream)` now streams by default, including XML reports. Use `.mode(SheetWeave.Mode.MEMORY)` to buffer before sending or `.stage()` to finish on disk first. See [output modes](#output) for large XLSB files.
+
+## Find an API
 
 | Task | Guide |
 |---|---|
@@ -42,11 +63,13 @@ After installing locally, add this dependency to your application's `pom.xml`. O
 </dependency>
 ```
 
-Run the six standalone examples from the repository root. On Windows, use `;` instead of `:` between Java classpath entries.
+Run these [examples](examples/README.md) from the repository root. On Windows, use `;` instead of `:` between Java classpath entries.
 
 ```bash
 mkdir -p target/examples
 javac -encoding UTF-8 -cp target/classes -d target/examples examples/*.java
+java -cp target/examples:target/classes QuickStart
+java -cp target/examples:target/classes:examples HybridReport
 java -cp target/examples:target/classes SalesReport
 java -cp target/examples:target/classes RichReport
 java -cp target/examples:target/classes FormatReport
@@ -58,10 +81,12 @@ java -cp target/examples:target/classes:examples DeliveryReport XLSX
 
 | Program | Output | Features |
 |---|---|---|
+| [QuickStart.java](examples/QuickStart.java) | `target/orders.xlsx` | Typed columns, dates, money and tracking links |
+| [HybridReport.java](examples/HybridReport.java) | `target/hybrid.xlsx` | XML cover and three automatically paged Java detail sheets |
 | [SalesReport.java](examples/SalesReport.java) | `target/sales.xlsx` | [Template](examples/sales/sales.sw.xml), [stylesheet](examples/sales/sales.scss), merged headers |
 | [RichReport.java](examples/RichReport.java) | `target/rich.xlsx` | Text runs, custom properties, error checks |
 | [FormatReport.java](examples/FormatReport.java) | `target/formats.xlsx` | Decimals, dates, millisecond timestamps |
-| [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` or `target/large.xlsb` | 1,000,001 records split across two sheets |
+| [StreamingReport.java](examples/StreamingReport.java) | `target/large.xlsx` or `target/large.xlsb` | 1,000,001 records across two detail sheets, followed by a summary |
 | [ComponentReport.java](examples/ComponentReport.java) | `comparison.xlsx` and `comparison.xlsb` | [Parallel tables](examples/components/Report.sw.xml), component schema and unequal inputs |
 | [DeliveryReport.java](examples/DeliveryReport.java) | `Delivery-Report.xlsx` / `Delivery-Report.xlsb` | [Two sheets](examples/delivery/Report.sw.xml), merged title, warehouse totals and 18 striped detail columns |
 
@@ -97,8 +122,22 @@ Details<Order> layout = Details.<Order>create()
     .backgrounds("#E6F3FF", "white")
     .foregrounds("navy", "black");
 
-sheet.freezeTopRow().blocks(layout.rows(orders));
+sheet.freezeTopRow().details(layout, orders);
 ```
+
+### Which detail method should I use?
+
+| Call | Behavior |
+|---|---|
+| `layout.export("Orders", rows)` | Lazy report for one dataset. Call `writeTo`, `build` or `stage` to consume it. An optional third argument sets the page size. |
+| `book.details("Orders", layout, rows)` | Append paged sheets to an open workbook. Returns a `long` count. Pass a page size and optionally a setup callback for each sheet. |
+| `sheet.details(layout, rows)` | Append one block to the current sheet. You control views, titles and available rows. |
+| `layout.rows(rows)` | Snapshot a `RowBlock` for composition, including horizontal lanes. |
+| `sheet.header("ID", "Name").rows(data)` | Write an `Iterable<Object[]>` directly. Use `Header.of(label, width)` when widths matter. |
+
+Omit the width with `column(label, getter)`. Use `center()`, `right()`, `date()`, `dateTime()`, `decimal()` (`#,##0.00`) and `percent()` (`0.00%`) for the last column. `align(...)` and `format(...)` accept explicit values. `heights(28, 20)` sets header and body heights in points. `striped()` chooses light blue and white. Set `backgrounds(odd, even)` and `foregrounds(odd, even)` for custom bands.
+
+For fixed covers plus paged data, call `cover.appendTo(book, bindings)` before `book.details(...)`. See [HybridReport.java](examples/HybridReport.java).
 
 <a id="components"></a>
 
@@ -140,7 +179,7 @@ report.render().mode(SheetWeave.Mode.STREAMING).format(ExcelFormat.XLSB)
 
 ### Composition in Java
 
-Append blocks to a `WorkbookWriter.Sheet` with `Iterable<Object[]>` inputs.
+Append blocks to a `Sheet` with `Iterable<Object[]>` inputs.
 
 ```java
 sheet.blocks(
@@ -156,7 +195,7 @@ sheet.blocks(
 
 ## Writing XLSB
 
-XLSX is the default. Select `.format(ExcelFormat.XLSB)` with the same XML template, styles and bindings. Set the filename and response type to match. The `orders` argument can be a one-pass database cursor.
+Streams and buffers default to XLSX. Select `.format(ExcelFormat.XLSB)` with the same XML template, styles and bindings. Set the filename and response type to match. The `orders` argument can be a one-pass database cursor.
 
 ```java
 ExcelFormat format = ExcelFormat.XLSB;
@@ -176,20 +215,20 @@ For direct Java output, supply an `Iterable<String> ids` and an `OutputStream ou
 
 ```java
 try (XlsbWriter book = new XlsbWriter(output)) {
-    WorkbookWriter.Sheet sheet = book.sheet("Orders").freezeTopRow()
+    Sheet sheet = book.sheet("Orders").freezeTopRow()
         .header(Header.of("ID", 16), Header.of("Status", 20));
     for (String id : ids) sheet.row(id, "Open");
     sheet.ignoreErrors("A2:A1048576", IgnoredError.NUMBER_STORED_AS_TEXT);
 }
 ```
 
-To select a format at runtime, use `try (WorkbookWriter book = format.writer(output))`. Both writers support multiple sheets, merged borders, RGB and CSS colors, rich text, panes, widths, gridlines, ignored errors, document properties and number and date formats. Existing `XlsxWriter.Sheet` variable declarations still compile. Change explicit nested class imports to `WorkbookWriter.Sheet` and recompile when upgrading.
+To select a format at runtime, use `try (WorkbookWriter book = format.writer(output))`. Both writers support multiple sheets, merged borders, RGB and CSS colors, rich text, panes, widths, gridlines, ignored errors, document properties and number and date formats. Both return the same top-level `Sheet` type.
 
 **Choosing a delivery mode**
 
 - `STREAMING` and `new XlsbWriter(output)` consume the source once and send compressed chunks without temporary files when unencrypted. The ZIP is complete when the writer closes. File sizes depend on the data.
 - Some readers, including Calamine, require worksheet dimensions up front. Large direct streams omit the optional `BrtWsDim` when the bounds are unknown. If known, call `sheet.usedRange("A1:B1001")` before any rows or use `<sw:sheet name="Orders" used-range="A1:B1001">`. Include headers, merged spans and footers. A mismatch fails at sheet completion.
-- For unknown bounds and readers requiring dimensions, use `TEMP_FILE`, `stage()`, or for small reports, `MEMORY` or `build()`. The template writer buffers compressed rows to determine exact bounds in one pass over the input. Large staged sheets can use one additional compressed row file in the same directory. Cleanup runs on success and failure.
+- For unknown bounds and readers requiring dimensions, use `TEMP_FILE`, `stage()`, or for small reports, `MEMORY` or `build()`. The writer buffers compressed rows to determine exact bounds in one pass over the input. Large staged sheets can use one additional compressed row file in the same directory. Cleanup runs on success and failure.
 - Ordinary strings are inline. XLSB keeps distinct rich text and font combinations in a shared string table. For millions of unique rich strings, prefer XLSX or use cell styles for uniform text. XLSB font names and format codes are limited to 31 and 255 UTF-16 units respectively. Raw column widths round up to the nearest 1/256.
 
 <a id="java-start"></a>
@@ -216,7 +255,7 @@ public class Orders {
         try (OutputStream out = Files.newOutputStream(Paths.get("orders.xlsx"));
              XlsxWriter book = new XlsxWriter(out)) {
             book.property("Source", "Order service");
-            XlsxWriter.Sheet sheet = book.sheet("Orders")
+            Sheet sheet = book.sheet("Orders")
                 .width(16, 20, 18).freeze(1, 2).hideGridLines()
                 .title("Order details", 3)
                 .styledRow(header, "ID", "Date", "Amount");
@@ -540,7 +579,7 @@ sheet.row(
 
 ```java
 book.property("Warehouse", "Finance");
-XlsxWriter.Sheet sheet = book.sheet("Details")
+Sheet sheet = book.sheet("Details")
     .width(16, 24, 18)
     .freeze(1, 2)
     .showGridLines(false);
@@ -717,7 +756,7 @@ Use separate passwords. File encryption requires a password to open the workbook
 
 ```java
 ExcelFormat.XLSX.writeEncrypted(out, openPassword, tempDir, book -> {
-    WorkbookWriter.Sheet sheet = book.sheet("Orders")
+    Sheet sheet = book.sheet("Orders")
         .freezeTopRow().protect(editPassword).autoFilter();
     sheet.row("Order ID", "Warehouse");
     sheet.row("ORD-001", "North");
@@ -752,12 +791,12 @@ plan.render().format(ExcelFormat.XLSB).encrypt(openPassword)
 
 ## 8. Output modes and temporary files
 
-`mode(...)` controls `SheetWeave.writeTo(out)`. All modes share the same compression engine.
+For both Java and XML, `mode(...)` selects delivery for `writeTo(out)`. All modes share the same compression engine.
 
 | Mode | First destination write | Resources and use |
 |---|---|---|
-| `MEMORY` (default) | After generation | Compressed bytes and possible copies on heap. Suitable for small attachments |
-| `STREAMING` | During generation, subject to buffering | No engine temp files unless encrypted. Suitable for direct file or HTTP output |
+| `MEMORY` | After generation | Compressed bytes and possible copies on heap. Suitable for small attachments |
+| `STREAMING` (default) | During generation, subject to buffering | No engine temp files unless encrypted. Suitable for direct file or HTTP output |
 | `TEMP_FILE` | After successful staging | Disk space for the compressed file and possible XLSB row staging. Generation failures leave the destination untouched |
 
 Use these alternatives independently. Obtain a fresh one-pass source for each export.
@@ -772,7 +811,9 @@ report.mode(SheetWeave.Mode.TEMP_FILE)
     .writeTo(output);
 ```
 
-The caller owns the stream. Direct output can leave partial bytes after a failure. Staging cannot prevent a transfer from failing midway. To publish a file atomically, write a temporary path on the same filesystem, close it successfully and request an atomic move where supported.
+The caller owns the stream. Direct output can leave partial bytes after a failure. Staging cannot prevent a transfer from failing midway.
+
+**Local paths.** `writeTo(Paths.get("reports/orders.xlsb"))` creates missing parent directories. The extension must be `.xlsx` or `.xlsb` and agree with any explicit format. The writer generates a sibling temporary file and replaces the destination after successful generation. It requests an atomic move with a regular replacement fallback where unavailable. A failed render leaves an existing file intact. `tempDirectory(...)` sets the location for auxiliary spools or `stage()`. The publication file always stays next to its destination.
 
 ### Separate generation and transfer
 
@@ -816,7 +857,7 @@ int removed = TempWorkbook.cleanupBefore(dir,
 
 ### 9.1 MyBatis Cursor and Spring
 
-These integration snippets assume your application provides Spring, MyBatis, Servlet APIs, a mapper and an order DTO with public getters for `id`, `date`, `amount` and `visible`. Call the service through the Spring proxy and keep the download outside the database transaction.
+These integration snippets assume your application provides Spring, MyBatis, Servlet APIs, a mapper and an order DTO with public getters for `id`, `date` and `amount`. Call the service through the Spring proxy and keep the download outside the database transaction.
 
 Consume the cursor inside the service. The finally block attempts cleanup if closing the cursor fails after staging.
 
@@ -826,12 +867,12 @@ public TempWorkbook generateReport() throws IOException {
     TempWorkbook ready = null;
     try {
         try (Cursor<OrderDTO> cursor = mapper.export()) {
-            ready = SheetWeave.create()
+            ready = Details.<OrderDTO>create()
+                .column("ID", 18, OrderDTO::getId)
+                .column("Date", 14, OrderDTO::getDate).date()
+                .column("Amount", 16, OrderDTO::getAmount).decimal()
+                .export("Orders", cursor)
                 .tempDirectory(Paths.get("/data/sheetweave/instance-1"))
-                .templateResource("reports/orders.sw.xml")
-                .stylesheetResource("reports/orders.scss")
-                .bind("orders", cursor)
-                .bind("showNote", false)
                 .stage();
         }
         TempWorkbook result = ready;
@@ -863,37 +904,25 @@ For direct streaming, set response headers first, omit the unknown content lengt
 - Count before opening the cursor or accumulate totals during export. Another query on the same connection may cause the driver to buffer unread results.
 - Test with realistic row sizes and concurrency. Driver buffers, application collections and downstream HTTP buffering affect memory independently.
 
-### 9.2 Rotate sheets and calculate a one-pass total
+### 9.2 Repeat headers, customize each page and count once
 
-Add these methods to `Orders` from section 1. They consume an `Iterable<String>`, repeat the header every million records and create a separate summary. Empty input still produces a header.
+Use the following method with an `Iterable<String>` of IDs. Every page has the same header. The custom setup replaces the default freeze and filter settings, so request both explicitly if needed.
 
 ```java
 static void exportIds(Iterable<String> ids, OutputStream out) throws IOException {
-    try (XlsxWriter book = new XlsxWriter(out)) {
-        int page = 1;
-        int rows = 0;
-        long total = 0;
-        XlsxWriter.Sheet sheet = newPage(book, page);
-        for (String id : ids) {
-            if (rows == 1_000_000) {
-                sheet = newPage(book, ++page);
-                rows = 0;
-            }
-            sheet.row(++total, id);
-            rows++;
-        }
-        book.sheet("Summary").row("Total rows", total);
-    }
-}
-
-static XlsxWriter.Sheet newPage(XlsxWriter book, int page) {
-    return book.sheet("Data " + page).width(14, 28).freeze(0, 1)
-        .ignoreErrors("B2:B1000001", IgnoredError.NUMBER_STORED_AS_TEXT)
-        .row("No.", "ID");
+    Details<String> layout = Details.<String>create().column("ID", 28, id -> id).striped();
+    SheetWeave.workbook(book -> {
+        long total = book.details("Data", layout, ids, 500_000,
+            page -> page.freezeTopRow().autoFilter().hideGridLines()
+                .ignoreErrors("A2:A500001", IgnoredError.NUMBER_STORED_AS_TEXT));
+        book.sheet("Summary").header("Metric", "Value").row("Total rows", total);
+    }).writeTo(out);
 }
 ```
 
-Templates do not automatically rotate sheets. Use Java or partition the input upstream. Count titles, headers, spacers, merged rows and footers against the sheet limit.
+The first sheet keeps its name. Later pages use `Data 2`, `Data 3` and so on, shortening the base when necessary. Names must be unique ignoring case. Each page reserves one header row. The page size must be 1–1,048,575. A setup callback must not write rows. Empty input creates a header only. Exact multiples leave no trailing empty page. Body dropdowns and alternating colors restart on each page.
+
+Automatic rotation applies to `Details.export` and `WorkbookWriter.details`. XML blocks, `Sheet.details` and custom loops stay on their current sheet. Include titles, headers, spans, spacers and footers in that sheet's row budget.
 
 <a id="limits"></a>
 

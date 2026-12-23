@@ -38,7 +38,7 @@ public final class Dropdown {
         }
 
         Source(String sheet,String address) {
-            WorkbookWriter.Range range=WorkbookWriter.Range.parse(address);
+            Range range=Range.parse(address);
             check(!sheet.isEmpty() && (range.top==range.bottom || range.left==range.right),
                 "Dropdown source must be one row or one column");
             check(Math.max(range.bottom-range.top,range.right-range.left)<32767,"Too many dropdown options");

@@ -9,7 +9,7 @@ import java.util.zip.InflaterInputStream;
 /** Keep a compressed prefix of a large XLSB sheet until its dimensions are known.
  * Used only for memory and staged delivery. Never opened for a direct stream. */
 final class DeferredRows implements AutoCloseable {
-    private ByteArrayOutputStream memory;
+    private ReplayBuffer memory;
     private Path file;
     private OutputStream compressed;
 
@@ -17,7 +17,7 @@ final class DeferredRows implements AutoCloseable {
         try {
             OutputStream target;
             if (mode==SheetWeave.Mode.MEMORY) {
-                target=memory=new ByteArrayOutputStream();
+                target=memory=new ReplayBuffer();
             } else {
                 file=TempWorkbook.createFile(directory, ExcelFormat.XLSB);
                 target=new BufferedOutputStream(Files.newOutputStream(file));
@@ -31,7 +31,7 @@ final class DeferredRows implements AutoCloseable {
             compressed.close();
             compressed=null;
             try (InputStream input=new InflaterInputStream(file==null
-                    ? new ByteArrayInputStream(memory.toByteArray()) : new BufferedInputStream(Files.newInputStream(file)))) {
+                    ? memory.read() : new BufferedInputStream(Files.newInputStream(file)))) {
                 byte[] buffer=new byte[32768];
                 int n;
                 while ((n=input.read(buffer))!=-1) destination.write(buffer,0,n);

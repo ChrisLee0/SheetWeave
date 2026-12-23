@@ -65,6 +65,17 @@ public final class TempWorkbook implements Closeable {
         Files.copy(path, Objects.requireNonNull(destination));
     }
 
+    /** Publish a complete file from the same directory without copying its bytes. */
+    void publish(Path destination) throws IOException {
+        checkOpen();
+        try {
+            Files.move(path, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException | FileAlreadyExistsException unsupported) {
+            Files.move(path, destination, StandardCopyOption.REPLACE_EXISTING);
+        }
+        closed = true;
+    }
+
     static boolean remove(Path file) throws IOException {
         try { return Files.deleteIfExists(file); }
         catch (IOException | SecurityException e) {

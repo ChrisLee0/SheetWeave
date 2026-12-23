@@ -18,13 +18,9 @@ public final class XmlLinkReport {
             .stylesheet(".bold { font-weight: bold; }").compile();
         List<Map<String,String>> orders=Arrays.asList(
             order("ORD-001","Desk lamp","North West"), order("ORD-002","Chair","广州"));
-        Files.createDirectories(Paths.get("target"));
         for (ExcelFormat format:ExcelFormat.values()) {
             Path path=Paths.get("target","xml-links."+format.extension());
-            try (OutputStream out=Files.newOutputStream(path)) {
-                plan.render().format(format).mode(SheetWeave.Mode.STREAMING)
-                    .bind("summary",orders.subList(0,1)).bind("orders",orders).writeTo(out);
-            }
+            plan.render("summary", orders.subList(0,1)).bind("orders", orders).writeTo(path);
         }
     }
 }

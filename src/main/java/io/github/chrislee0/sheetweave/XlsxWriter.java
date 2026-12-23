@@ -8,7 +8,7 @@ import static io.github.chrislee0.sheetweave.CellXml.escape;
 public final class XlsxWriter extends WorkbookWriter {
     private final Styles styles = new Styles();
 
-    public XlsxWriter(OutputStream output) { super(output, ".xml"); }
+    public XlsxWriter(OutputStream output) { super(output, ExcelFormat.XLSX); }
 
     @Override public XlsxWriter property(String name, String value) {
         super.property(name, value);
@@ -86,7 +86,7 @@ public final class XlsxWriter extends WorkbookWriter {
 
     private final class XmlSheet extends SheetData {
         private final StringBuilder merges = new StringBuilder();
-        private final StringBuilder cells = new StringBuilder();
+        private final StringBuilder cells = new StringBuilder(), prefix = new StringBuilder();
 
         XmlSheet(Styles styles) { super(styles); }
 
@@ -110,7 +110,7 @@ public final class XlsxWriter extends WorkbookWriter {
         }
 
         @Override void cell(int row, int col, Object value, Map<String,String> style, int id) {
-            CellXml.append(cells, ref(row, col), value, style, id);
+            CellXml.append(cells, row, col, value, style, id);
         }
 
         @Override void merge(int top, int left, int bottom, int right) {
@@ -119,8 +119,11 @@ public final class XlsxWriter extends WorkbookWriter {
         }
 
         @Override void row(int index, int height) {
-            emit("<row r='"+(index+1)+"'"+(height==0?"":" ht='"+height+"' customHeight='1'")+">");
-            emit(cells.toString());
+            prefix.setLength(0);
+            prefix.append("<row r='").append(index + 1).append("'");
+            if (height != 0) prefix.append(" ht='").append(height).append("' customHeight='1'");
+            emit(prefix.append('>'));
+            emit(cells);
             emit("</row>");
             cells.setLength(0);
         }
@@ -136,7 +139,11 @@ public final class XlsxWriter extends WorkbookWriter {
                 emit("/>");
             }
             if (filter != null) emit("<autoFilter ref='"+filter.address+"'/>");
-            if (mergeCount>0) emit("<mergeCells count='"+mergeCount+"'>"+merges+"</mergeCells>");
+            if (mergeCount>0) {
+                emit("<mergeCells count='"+mergeCount+"'>");
+                emit(merges);
+                emit("</mergeCells>");
+            }
             if (!dropdowns.isEmpty()) {
                 emit("<dataValidations count='"+dropdowns.size()+"'>");
                 for (DropdownLists.Rule rule:dropdowns.values()) {

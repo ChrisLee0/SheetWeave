@@ -16,6 +16,7 @@ final class TemplateRenderer {
         check(NS.equals(root.getNamespaceURI()) && "workbook".equals(root.getLocalName()),"Expected sw:workbook");
         Compiler compiler=new Compiler(components,grammar);
         StyleNode parent=StyleNode.from(root,null);
+        Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (Element element : children(root)) {
             String name=element.getAttribute("name");
             if ("property".equals(element.getLocalName())) {
@@ -23,7 +24,10 @@ final class TemplateRenderer {
                 actions.add((book,scope) -> book.property(name,value));
                 continue;
             }
+            WorkbookWriter.validateSheetName(name);
+            check(names.add(name), "Duplicate sheet name");
             String range=element.getAttribute("used-range");
+            if (!range.isEmpty()) Range.parse(range);
             String protect=element.getAttribute("protect").trim();
             String passwordKey=element.getAttribute("protect-with").trim();
             check(!element.hasAttribute("protect-with") || !passwordKey.isEmpty(), "Missing protection binding");
@@ -31,13 +35,13 @@ final class TemplateRenderer {
             String filter=element.getAttribute("auto-filter").trim();
             int header=integer(element,"filter-header",0);
             check(header<=TableLayout.MAX_ROWS && (header==0 || filter.isEmpty()), "Invalid filter header");
-            if (!filter.isEmpty() && !"true".equals(filter)) WorkbookWriter.Range.parse(filter);
+            if (!filter.isEmpty() && !"true".equals(filter)) Range.parse(filter);
             String grid=element.getAttribute("show-grid-lines").trim();
             double[] widths=ColumnWidths.read(element,"widths");
             int x=integer(element,"freeze-cols",0), y=integer(element,"freeze-rows",0);
             Plan plan=compiler.blocks(children(element),StyleNode.from(element,parent),styles,null);
             actions.add((book,scope) -> {
-                WorkbookWriter.Sheet sheet=book.sheet(name).freeze(x,y);
+                Sheet sheet=book.sheet(name).freeze(x,y);
                 if (!range.isEmpty()) sheet.usedRange(range);
                 if (!passwordKey.isEmpty()) {
                     Object password=scope.values.get(passwordKey);
@@ -50,19 +54,14 @@ final class TemplateRenderer {
                 if ("false".equals(grid) || "0".equals(grid)) sheet.hideGridLines();
                 if (widths.length>0) sheet.widthRaw(widths);
                 Cursor cursor=plan.open(scope,new Lane(sheet,0,TableLayout.MAX_COLUMNS));
-                Line line=new Line();
-                while (cursor.next(line)) {
-                    check(line.row<TableLayout.MAX_ROWS,"Excel row limit exceeded");
-                    if (line.height>0) sheet.height(line.row,line.height);
-                    line.height=0;
-                    line.row++;
-                }
+                RowFlow.write(sheet, 0, cursor, false);
             });
         }
     }
 
-    void render(WorkbookWriter workbook, Map<String,Object> model) {
-        Scope root=new Scope(model,Collections.unmodifiableMap(new HashMap<>(model)),null,Collections.emptyMap());
+    void render(WorkbookWriter workbook, Map<String,?> model) {
+        Map<String,Object> values = new HashMap<>(model);
+        Scope root=new Scope(values,Collections.unmodifiableMap(values),null,Collections.emptyMap());
         for (BiConsumer<WorkbookWriter,Scope> action : actions) action.accept(workbook,root);
     }
 
@@ -87,7 +86,7 @@ final class TemplateRenderer {
         Compiler(Components registry, Schema grammar) {
             this.registry=registry;
             registry.definitions.forEach((name,def) -> {
-                if (def.xml!=null) bodies.put(name,children(SheetWeave.parse(def.xml,grammar)));
+                if (def.xml!=null) bodies.put(name,children(TemplateXml.parse(def.xml,grammar)));
             });
             for (String name : bodies.keySet()) component(name);
         }
@@ -161,7 +160,7 @@ final class TemplateRenderer {
                     return horizontal(lanes,widths,integer(e,"gap",0));
                 case "dropdown":
                     String target=e.getAttribute("range");
-                    WorkbookWriter.Range.parse(target);
+                    Range.parse(target);
                     Expressions.Value options=Expressions.value(e.getAttribute("options"));
                     return (scope,lane) -> {
                         lane.sheet.dropdown(target,Dropdown.resolve(options.get(scope.values)));

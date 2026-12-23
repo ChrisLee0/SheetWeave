@@ -1,6 +1,6 @@
 package io.github.chrislee0.sheetweave;
 
-/** Invalid template, expression or stylesheet. */
+/** Invalid report configuration, layout, expression or input value. */
 public final class SheetWeaveException extends IllegalArgumentException {
     private static final long serialVersionUID = 1L;
 

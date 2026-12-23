@@ -9,16 +9,24 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 /** Shared normalization before format-specific serialization. */
 abstract class SheetData implements AutoCloseable {
     final Map<Dropdown,DropdownLists.Rule> dropdowns=new LinkedHashMap<>();
-    WorkbookWriter.Range declared, filter;
+    Range declared, filter;
     boolean filterEnabled, protectedSheet;
     int header = -1;
     OfficePassword protection;
     int top = Integer.MAX_VALUE, left = Integer.MAX_VALUE, bottom, right;
 
     static String ref(int row, int col) {
-        String letters = "";
-        for (int n=col+1; n>0; n=(n-1)/26) letters = (char)('A'+(n-1)%26)+letters;
-        return letters+(row+1);
+        return appendRef(new StringBuilder(10), row, col).toString();
+    }
+
+    static StringBuilder appendRef(StringBuilder out, int row, int col) {
+        appendColumn(out, col);
+        return out.append(row + 1);
+    }
+
+    private static void appendColumn(StringBuilder out, int col) {
+        if (col >= 26) appendColumn(out, col / 26 - 1);
+        out.append((char) ('A' + col % 26));
     }
 
     final void include(int row, int col) {
@@ -32,7 +40,7 @@ abstract class SheetData implements AutoCloseable {
         if (filterEnabled && filter == null && top != Integer.MAX_VALUE) {
             int first = header < 0 ? top : header;
             check(first >= top && first <= bottom, "Filter header outside written rows");
-            filter = WorkbookWriter.Range.parse(ref(first,left)+":"+ref(bottom,right));
+            filter = Range.parse(ref(first,left)+":"+ref(bottom,right));
         }
         if (top==Integer.MAX_VALUE) top=left=0;
         check(declared==null || (declared.top==top && declared.left==left
@@ -50,13 +58,38 @@ abstract class SheetData implements AutoCloseable {
     abstract void cell(int row, int col, Object value, Map<String,String> style, int id);
     abstract void row(int index, int height);
     abstract void merge(int top, int left, int bottom, int right);
-    abstract void finish(int mergeCount, Map<String,WorkbookWriter.Range> ignored);
+    abstract void finish(int mergeCount, Map<String,Range> ignored);
 
     private static final MathContext PRECISION = new MathContext(15);
     private static final long EPOCH = LocalDate.of(1899, 12, 31).toEpochDay();
     private static final double NANOS_PER_DAY = 86_400_000_000_000d;
 
+    private enum Kind {
+        VALUE(null), DATE("yyyy-mm-dd"), TIME("hh:mm:ss"), DATE_TIME("yyyy-mm-dd hh:mm:ss");
+        final String code;
+        Kind(String code) { this.code = code; }
+    }
+
+    /** Fixed column styles are scoped to one cursor. Never cache user-owned mutable maps. */
+    static final class Prepared {
+        final Map<String,String> base;
+        private final int[] ids = {-1, -1, -1, -1};
+
+        Prepared(Map<String,String> base) { this.base = base; }
+
+        static Prepared[] row(List<Map<String,String>> styles) {
+            Prepared[] result = new Prepared[styles.size()];
+            for (int i=0; i<result.length; i++) result[i] = new Prepared(styles.get(i));
+            return result;
+        }
+    }
+
     final void append(int row, int col, Object value, Map<String,String> style) {
+        append(row, col, value, style, null);
+    }
+
+    final void append(int row, int col, Object value, Map<String,String> style, Prepared prepared) {
+        Kind kind = Kind.VALUE;
         if (value instanceof java.sql.Time) value = ((java.sql.Time) value).toLocalTime();
         else if (value instanceof java.sql.Date) value = ((java.sql.Date) value).toLocalDate();
         else if (value instanceof Date) {
@@ -65,16 +98,16 @@ abstract class SheetData implements AutoCloseable {
         }
 
         if (value instanceof LocalTime) {
-            style = defaultFormat(style, "hh:mm:ss");
+            kind = Kind.TIME;
             value = serial(0, (LocalTime) value);
         } else if (value instanceof LocalDate || value instanceof LocalDateTime) {
             boolean dateOnly = value instanceof LocalDate;
-            LocalDateTime dt = dateOnly ? ((LocalDate) value).atStartOfDay() : (LocalDateTime) value;
-            check(dt.getYear() >= 1900 && dt.getYear() <= 9999, "Invalid Excel date");
-            long days = dt.toLocalDate().toEpochDay() - EPOCH;
+            LocalDate date = dateOnly ? (LocalDate) value : ((LocalDateTime) value).toLocalDate();
+            check(date.getYear() >= 1900 && date.getYear() <= 9999, "Invalid Excel date");
+            int days = (int) (date.toEpochDay() - EPOCH);
             if (days >= 60) days++; // Excel reserves serial 60 for the fictitious 1900-02-29.
-            style = defaultFormat(style, dateOnly ? "yyyy-mm-dd" : "yyyy-mm-dd hh:mm:ss");
-            value = serial(days, dt.toLocalTime());
+            kind = dateOnly ? Kind.DATE : Kind.DATE_TIME;
+            value = dateOnly ? Integer.valueOf(days) : serial(days, ((LocalDateTime) value).toLocalTime());
         }
 
         if (value instanceof Number) value = number((Number) value);
@@ -84,7 +117,13 @@ abstract class SheetData implements AutoCloseable {
             value = value.toString();
             check(((String) value).length() <= 32767, "Excel text limit exceeded");
         }
-        cell(row, col, value, style, styles.id(style));
+        int id = prepared == null ? -1 : prepared.ids[kind.ordinal()];
+        if (id < 0) {
+            if (kind != Kind.VALUE) style = defaultFormat(style, kind.code);
+            id = style.isEmpty() ? 0 : styles.id(style);
+            if (prepared != null) prepared.ids[kind.ordinal()] = id;
+        }
+        cell(row, col, value, style, id);
         include(row, col);
     }
 
@@ -96,8 +135,8 @@ abstract class SheetData implements AutoCloseable {
         return copy;
     }
 
-    private static BigDecimal serial(long days, LocalTime time) {
-        if (time.equals(LocalTime.MIDNIGHT)) return BigDecimal.valueOf(days).stripTrailingZeros();
+    private static Number serial(int days, LocalTime time) {
+        if (time.equals(LocalTime.MIDNIGHT)) return days;
         return BigDecimal.valueOf(days + time.toNanoOfDay() / NANOS_PER_DAY).round(PRECISION).stripTrailingZeros();
     }
 

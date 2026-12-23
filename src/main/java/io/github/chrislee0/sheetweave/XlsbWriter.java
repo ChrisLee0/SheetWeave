@@ -19,7 +19,7 @@ public final class XlsbWriter extends WorkbookWriter {
     public XlsbWriter(OutputStream output) { this(output, SheetWeave.Mode.STREAMING, null); }
 
     XlsbWriter(OutputStream output, SheetWeave.Mode mode, Path tempDirectory) {
-        super(output, ".bin");
+        super(output, ExcelFormat.XLSB);
         this.mode = mode;
         this.tempDirectory = tempDirectory;
     }

@@ -8,6 +8,9 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
 /** Fixed columns for a lazy detail source. Each column owns its label, width, getter and format. */
 public final class Details<T> {
+    public static final int DEFAULT_PAGE_SIZE = 1_000_000;
+    private final Map<String,String> headerStyle = new HashMap<>();
+
     private static final class Column<T> {
         final Header header;
         final Function<? super T,?> getter;
@@ -26,6 +29,10 @@ public final class Details<T> {
     private int headerHeight, rowHeight;
     private Details() {}
     public static <T> Details<T> create() { return new Details<>(); }
+
+    public Details<T> column(String title, Function<? super T,?> getter) {
+        return column(Header.of(title), getter);
+    }
 
     public Details<T> column(String title, double width, Function<? super T,?> getter) {
         return column(Header.of(title,width),getter);
@@ -61,11 +68,32 @@ public final class Details<T> {
     }
 
     public Details<T> center() { return align("center"); }
+    public Details<T> right() { return align("right"); }
+    public Details<T> date() { return format("yyyy-mm-dd"); }
+    public Details<T> dateTime() { return format("yyyy-mm-dd hh:mm:ss"); }
+    public Details<T> decimal() { return format("#,##0.00"); }
+    public Details<T> percent() { return format("0.00%"); }
+
     public Details<T> format(String code) {
         check(!code.trim().isEmpty(),"Empty Excel format code");
         current().put(Styles.FORMAT,code);
         return this;
     }
+
+    public Details<T> heights(int headerPoints, int bodyPoints) {
+        check(headerPoints>=1 && headerPoints<=409 && bodyPoints>=1 && bodyPoints<=409, "Invalid row height");
+        headerHeight = headerPoints;
+        rowHeight = bodyPoints;
+        return this;
+    }
+
+    public Details<T> headerColors(String background, String text) {
+        headerStyle.put("background-color", Colors.hex(background));
+        headerStyle.put("color", Colors.hex(text));
+        return this;
+    }
+
+    public Details<T> striped() { return backgrounds("#E6F3FF", "white"); }
 
     public Details<T> backgrounds(String odd,String even) {
         bands.set("background-color",odd,even);
@@ -75,6 +103,15 @@ public final class Details<T> {
     public Details<T> foregrounds(String odd,String even) {
         bands.set("color",odd,even);
         return this;
+    }
+
+    /** Create a lazy, automatically paged report. One-shot data must be rendered only once. */
+    public WorkbookExport export(String name, Iterable<? extends T> rows) {
+        return export(name, rows, DEFAULT_PAGE_SIZE);
+    }
+
+    public WorkbookExport export(String name, Iterable<? extends T> rows, int rowsPerSheet) {
+        return SheetWeave.workbook(book -> book.details(name, this, rows, rowsPerSheet));
     }
 
     /** Snapshot the layout without opening the supplied source. */
@@ -108,11 +145,16 @@ public final class Details<T> {
     }
 
     private Plan plan(Function<Scope,Iterable<? extends T>> source) {
-        List<Column<T>> layout=new ArrayList<>(columns);
+        List<Column<T>> layout=new ArrayList<>(columns.size());
+        for (Column<T> col : columns) {
+            Map<String,String> title = new HashMap<>(col.title);
+            title.putAll(headerStyle);
+            layout.add(new Column<>(col.header, col.getter, title, new HashMap<>(col.body)));
+        }
         check(!layout.isEmpty() && layout.size()<=TableLayout.MAX_COLUMNS,"Invalid detail column count");
         List<Map<String,String>> odd=new ArrayList<>(), even=new ArrayList<>();
         for (Column<T> col : layout) {
-            Map<String,String> style=new HashMap<>(col.body);
+            Map<String,String> style=col.body;
             odd.add(bands.apply(style,true));
             even.add(bands.apply(style,false));
         }
@@ -127,6 +169,8 @@ public final class Details<T> {
             Map<Integer,Dropdown> bound=new LinkedHashMap<>();
             rules.forEach((col,value) -> bound.put(lane.offset+col,Dropdown.resolve(value.get(scope.values))));
             return new Cursor() {
+                final SheetData.Prepared[] oddStyles = SheetData.Prepared.row(odd);
+                final SheetData.Prepared[] evenStyles = SheetData.Prepared.row(even);
                 int firstBody;
                 boolean header=true, first=true;
                 Iterator<? extends T> iterator;
@@ -148,11 +192,11 @@ public final class Details<T> {
                         return false;
                     }
                     T item=iterator.next();
-                    List<Map<String,String>> styles=first ? odd : even;
+                    SheetData.Prepared[] styles=first ? oddStyles : evenStyles;
                     first=!first;
                     for (int i=0;i<layout.size();i++) {
                         Object value=layout.get(i).getter.apply(item);
-                        lane.sheet.cell(line.row,lane.offset+i,value,styles.get(i),1,1);
+                        lane.sheet.preparedCell(line.row, lane.offset+i, value, styles[i]);
                     }
                     line.height(bodyPoints);
                     return true;

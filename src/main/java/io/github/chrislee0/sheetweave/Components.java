@@ -35,7 +35,7 @@ final class Components {
                 return;
             }
             // Read metadata before building the combined schema. Compile validates the full document.
-            Element root = SheetWeave.parse(xml, null);
+            Element root = TemplateXml.parse(xml, null);
             check(NS.equals(root.getNamespaceURI()) && "component".equals(root.getLocalName()),
                 "Expected sw:component");
             NodeList declarations = root.getElementsByTagNameNS(NS,"prop");

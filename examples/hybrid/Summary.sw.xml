@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:sheet name="Summary" show-grid-lines="false">
+    <table>
+      <tr height="24"><th colspan="2" rowspan="2" sw:value="title"/></tr>
+      <tr height="24"/>
+      <tr><th width="24">Orders</th><th width="20">Navigation</th></tr>
+      <tr><td sw:value="total" format="#,##0"/><td><a href="#Orders!A1">See details</a></td></tr>
+    </table>
+  </sw:sheet>
+</sw:workbook>

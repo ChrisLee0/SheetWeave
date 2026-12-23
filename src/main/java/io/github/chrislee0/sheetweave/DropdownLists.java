@@ -9,9 +9,9 @@ final class DropdownLists {
     static final class Name {
         final int index;
         final String name;
-        final WorkbookWriter.Range range;
+        final Range range;
         int sheetIndex;
-        Name(int index, WorkbookWriter.Range range) {
+        Name(int index, Range range) {
             this.index=index;
             name="_sw_list_"+index;
             this.range=range;
@@ -30,16 +30,16 @@ final class DropdownLists {
     static final class Rule {
         final Dropdown dropdown;
         final Name name;
-        final List<WorkbookWriter.Range> ranges=new ArrayList<>();
+        final List<Range> ranges=new ArrayList<>();
         Rule(Dropdown d, Name name) { this.dropdown=d; this.name=name; }
 
-        void add(WorkbookWriter.Range range) {
+        void add(Range range) {
             if (!ranges.isEmpty()) {
                 int last=ranges.size()-1;
-                WorkbookWriter.Range prior=ranges.get(last);
+                Range prior=ranges.get(last);
                 if (range.left==prior.left && range.right==prior.right && range.top>=prior.top
                         && range.top<=prior.bottom+1) {
-                    if (range.bottom>prior.bottom) ranges.set(last,WorkbookWriter.Range.parse(
+                    if (range.bottom>prior.bottom) ranges.set(last,Range.parse(
                         SheetData.ref(prior.top,prior.left)+":"+SheetData.ref(range.bottom,range.right)));
                     return;
                 }
@@ -56,13 +56,13 @@ final class DropdownLists {
     Rule register(Dropdown d, boolean binary) {
         if (!binary && !d.shared && d.source.inline!=null) return new Rule(d,null);
         Name name=names.computeIfAbsent(d.source, source -> {
-            WorkbookWriter.Range range;
-            if (source.items==null) range=WorkbookWriter.Range.parse(source.address);
+            Range range;
+            if (source.items==null) range=Range.parse(source.address);
             else {
                 int count=source.items.size();
                 if (nextRow+count>MAX_ROWS) { column++; nextRow=0; }
                 check(column<MAX_COLUMNS,"Too many dropdown sources");
-                range=WorkbookWriter.Range.parse(SheetData.ref(nextRow,column)+":"+SheetData.ref(nextRow+count-1,column));
+                range=Range.parse(SheetData.ref(nextRow,column)+":"+SheetData.ref(nextRow+count-1,column));
                 nextRow+=count;
             }
             return new Name(names.size()+1,range);
@@ -78,10 +78,8 @@ final class DropdownLists {
             Dropdown.Source source=entry.getKey();
             Name name=entry.getValue();
             if (source.items==null) {
-                int i=0;
-                while (i<book.names.size() && !book.names.get(i).equalsIgnoreCase(source.sheet)) i++;
-                check(i<book.names.size(),"Missing dropdown source sheet: "+source.sheet);
-                name.sheetIndex=i;
+                name.sheetIndex=book.sheetIndex(source.sheet);
+                check(name.sheetIndex>=0,"Missing dropdown source sheet: "+source.sheet);
             } else {
                 name.sheetIndex=book.names.size();
                 if (columns.size()==name.range.left) columns.add(new ArrayList<>());
@@ -90,12 +88,10 @@ final class DropdownLists {
             }
         }
         if (columns.isEmpty()) return;
-        Set<String> taken=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        taken.addAll(book.names);
         String helper="_sw_lists";
-        for (int i=2;taken.contains(helper);i++) helper="_sw_lists_"+i;
+        for (int i=2;book.sheetIndex(helper)>=0;i++) helper="_sw_lists_"+i;
         hidden=book.names.size();
-        WorkbookWriter.Sheet sheet=book.sheet(helper);
+        Sheet sheet=book.sheet(helper);
         // Keep the immutable source lists in place, even when packing many lists into a column.
         int[] listIndex=new int[columns.size()], offset=new int[columns.size()];
         sheet.usedRange("A1:"+SheetData.ref(rows-1,columns.size()-1));

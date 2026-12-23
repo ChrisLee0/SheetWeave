@@ -4,12 +4,10 @@ import java.nio.file.*;
 
 public final class LinkReport {
     public static void main(String[] args) throws IOException {
-        Files.createDirectories(Paths.get("target"));
         for (ExcelFormat fmt:ExcelFormat.values()) {
             Path path=Paths.get("target","links."+fmt.extension());
-            try (OutputStream out=Files.newOutputStream(path);
-                 WorkbookWriter book=fmt.writer(out)) {
-                WorkbookWriter.Sheet orders=book.sheet("Orders").freezeTopRow()
+            SheetWeave.workbook(book -> {
+                Sheet orders=book.sheet("Orders").freezeTopRow()
                     .header(Header.of("Order",16),Header.of("Quantity",14),Header.of("Unit price",16),
                         Header.of("Total",16),Header.of("Native link",24),Header.of("Formula link",24));
                 for (int i=1;i<=3;i++) {
@@ -26,7 +24,7 @@ public final class LinkReport {
                     .row(Cell.nativeLink("#Orders!A1",RichText.create()
                         .append("Back to ",f->f.color("black")).append("Orders",f->f.bold())))
                     .row(Cell.link("#Orders!A1","Back to Orders"));
-            }
+            }).writeTo(path);
         }
     }
 }

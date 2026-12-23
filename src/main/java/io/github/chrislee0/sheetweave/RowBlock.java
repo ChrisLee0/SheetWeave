@@ -48,11 +48,9 @@ public final class RowBlock {
         return new RowBlock(RowFlow.horizontal(plans,widths,gap));
     }
 
-    static void write(WorkbookWriter.Sheet sheet, int first, RowBlock[] blocks) {
+    static void write(Sheet sheet, int first, RowBlock[] blocks) {
         RowFlow.Scope scope=new RowFlow.Scope(Collections.emptyMap(),Collections.emptyMap(),null,Collections.emptyMap());
         RowFlow.Cursor cursor=stack(blocks).open(scope,new RowFlow.Lane(sheet,0,TableLayout.MAX_COLUMNS));
-        RowFlow.Line line=new RowFlow.Line();
-        line.row=first;
-        while (cursor.next(line)) sheet.height(line.row++,line.height);
+        RowFlow.write(sheet, first, cursor, true);
     }
 }
