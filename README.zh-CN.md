@@ -443,7 +443,7 @@ public void export(Iterable<?> orders, Path destination) throws IOException {
 |---|---|---|
 | `sw:workbook` | 根节点 | 至少一张工作表 |
 | `sw:property` | 所有工作表之前 | 必填 `name` 和 `value`，写入字符串文档属性 |
-| `sw:sheet` | 工作簿内 | 必填 `name`，可设置 `widths` / `widths-pixels` / `widths-raw`、`freeze-cols`、`freeze-rows`、`used-range`、`show-grid-lines` |
+| `sw:sheet` | 工作簿内 | 必填 `name`，可设置 `widths` / `widths-pixels` / `widths-raw`、`freeze-cols`、`freeze-rows`、`used-range`、`show-grid-lines`, `visibility`, `active` |
 | `sw:ignore-error` | 工作表内 | 必填 `range`、`type`，不占行 |
 | `sw:text` | 工作表内 | 独占一行，支持 `span`、`height`、`sw:if`、`sw:value`、`format` |
 | `sw:spacer` | 工作表内 | `rows` 默认 1，支持 `sw:if` |
@@ -632,6 +632,28 @@ sheet.ignoreErrors("C2", IgnoredError.FORMULA, IgnoredError.EVAL_ERROR);
 - `property(name, value)` 保存工作簿级字符串元数据，也可用 `SheetWeave.create().property(...)`。模板 `sw:property` 在生成时覆盖完全同名的 Java 设置。避免用仅大小写不同的名称。不要把密钥放在文档属性中。
 - `ignoreErrors` 在切换工作表前均可调用。按范围忽略时传入一个 A1 坐标或一个矩形，如 `B2:D500`。同一范围的多次设置会合并。优先按列或连续区域声明，减少元数据占用。该 API 仅控制 Excel 背景检查提示，不能修复错误、转换数据或吞掉 Java 异常。
 
+### 指定打开页与隐藏工作表
+
+请在写入该表第一行前设置。工作簿至少保留一张可见表。Java 和追加的模板合计最多指定一张可见活动表。未指定时打开第一张可见表。
+
+```java
+book.sheet("Cover").row("Orders");
+book.sheet("Summary").active().row("Total", 42);
+book.sheet("Lookup").hidden().row("North");
+book.sheet("Config").veryHidden().row("Version", 1);
+```
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:sheet name="Cover"><sw:text>Orders</sw:text></sw:sheet>
+  <sw:sheet name="Summary" active="true"><sw:text>Total</sw:text></sw:sheet>
+  <sw:sheet name="Lookup" visibility="hidden"/>
+  <sw:sheet name="Config" visibility="veryHidden"/>
+</sw:workbook>
+```
+
+普通隐藏 `hidden` 可在 Excel 中取消隐藏。深度隐藏 `veryHidden` 不出现在 Excel 的取消隐藏对话框中。两者都保留原始数据。实测 LibreOffice 将 XLSB 转存成 XLSX 时，`veryHidden` 变成了 `hidden`。
+
 ### 按表头设置列宽
 
 把列名和宽度放在一起。增删或移动列时，直接移动对应的 Header 或 th。省略宽度就沿用已有设置或工作表默认值。
@@ -781,7 +803,7 @@ sheet.protect().blocks(columns.rows(orders));
 
 - XML 通过 `.bind("statuses", status).bind("orders", orders)` 绑定。也可以传字符串数组或字符串 Iterable。优先复用不可变 Dropdown，避免反复复制选项或重复消费一次性数据源。
 - 同一工作表内相同规则可合并多个范围。不同规则请使用互不重叠的区域。每条规则最多 1,024 个独立区域，每份选项最多 32,767 个非空字符串。默认允许空白，使用 `.allowBlank(false)` 关闭“忽略空值”。手动输入无效值时显示停止型错误，标题和正文分别限 32 和 225 个 UTF-16 代码单元。导出前的数据、导入和粘贴仍需业务校验。
-- XLSX 的简单短列表直接内联。含分隔符在内超过 255 字符，或选项含逗号、引号、分号、换行等情况时，自动使用命名区域。XLSB 和显式 `.shared()` 均用引用。相同内容、相同顺序的共享选项在工作簿内只保存一次，即使错误消息不同也可复用。关闭工作簿时统一追加一张隐藏表。隐藏表不保密。
+- XLSX 的简单短列表直接内联。含分隔符在内超过 255 字符，或选项含逗号、引号、分号、换行等情况时，自动使用命名区域。XLSB 和显式 `.shared()` 均用引用。相同内容、相同顺序的共享选项在工作簿内只保存一次，即使错误消息不同也可复用。关闭工作簿时按需追加一张 `veryHidden` 数据源表。隐藏不提供保密性。
 - 已有选项表时可用 `Dropdown.fromRange("Catalog", "A2:A20")`，引用已有的一行或一列，允许后写来源表，无需另外生成隐藏表。使用不带美元符号的 A1 坐标并排除表头。
 - 工作表保护与数据验证彼此独立。允许修改时使用 `Cell.of(value).unlocked()`、`Details.unlocked()` 或 SCSS 的 `-excel-locked: false`。解锁只作用于实际写出的单元格，整列验证不会自动解锁空白行。
 

@@ -36,7 +36,7 @@ public final class XlsbWriter extends WorkbookWriter {
 
     @Override SheetData sheetData() {
         check(names.size()<=65535, "Too many sheets for XLSB");
-        return new XlsbSheet(this, styles, names.size()==1);
+        return new XlsbSheet(this, styles);
     }
 
     @Override void writeWorkbook() {
@@ -44,12 +44,12 @@ public final class XlsbWriter extends WorkbookWriter {
         book.empty(0x83); // BrtBeginBook
         book.empty(0x87); // BrtBeginBookViews
         book.header(0x9e,29).u32(0).u32(0).u32(24000).u32(15000)
-            .u32(600).u32(0).u32(0).u8(0x78);
+            .u32(600).u32(firstVisible()).u32(openingTab()).u8(0x78);
         book.empty(0x88);
         book.empty(0x8f); // BrtBeginBundleShs
         Biff12 sheet = new Biff12();
         for (int i=1; i<=names.size(); i++) {
-            sheet.u32(i-1==lists.hidden ? 1 : 0).u32(i).string("rId"+i).string(names.get(i-1));
+            sheet.u32(visibility.get(i-1).binary).u32(i).string("rId"+i).string(names.get(i-1));
             book.record(0x9c, sheet);
             if (book.size()>=32768) book.flush(zip);
         }

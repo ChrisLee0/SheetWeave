@@ -17,6 +17,9 @@ public abstract class WorkbookWriter implements Closeable {
     private final Writer out;
     final DropdownLists lists=new DropdownLists();
     final List<String> names = new ArrayList<>();
+    final List<Sheet.Visibility> visibility = new ArrayList<>();
+    private int activeTab = -1;
+
     private final ExcelFormat format;
     private final String extension;
     private final Map<String,Integer> sheetNames = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -86,6 +89,24 @@ public abstract class WorkbookWriter implements Closeable {
         escape(name);
     }
 
+    final void activateCurrent() {
+        int index = names.size() - 1;
+        check(visibility.get(index) == Sheet.Visibility.VISIBLE, "A hidden sheet cannot be active");
+        check(activeTab < 0 || activeTab == index, "Only one sheet may be active");
+        activeTab = index;
+    }
+
+    final void currentVisibility(Sheet.Visibility value) {
+        check(!currentSelected() || value == Sheet.Visibility.VISIBLE, "An active sheet cannot be hidden");
+        visibility.set(names.size() - 1, value);
+    }
+
+    // Selection must be written before row data. Never preselect the first tab:
+    // a later streamed sheet may explicitly request activation.
+    final boolean currentSelected() { return activeTab == names.size() - 1; }
+    final int firstVisible() { return visibility.indexOf(Sheet.Visibility.VISIBLE); }
+    final int openingTab() { return activeTab < 0 ? firstVisible() : activeTab; }
+
     final int sheetIndex(String name) { return sheetNames.getOrDefault(name, -1); }
 
     public Sheet sheet(String name) {
@@ -95,6 +116,7 @@ public abstract class WorkbookWriter implements Closeable {
         if (current != null) current.finish();
         sheetNames.put(name, names.size());
         names.add(name);
+        visibility.add(Sheet.Visibility.VISIBLE);
         part("xl/worksheets/sheet"+names.size()+extension, "");
         return current = new Sheet(this,sheetData());
     }
@@ -135,8 +157,8 @@ public abstract class WorkbookWriter implements Closeable {
         try (Writer sink = out) {
             check(current != null, "At least one sheet is required");
             current.finish();
+            check(firstVisible() >= 0, "At least one visible sheet is required");
             lists.finish(this);
-            if (lists.hidden>=0) current.finish();
             part("_rels/.rels", RELS+link(1,"officeDocument","xl/workbook"+extension)
                 +(properties.isEmpty()?"":link(2,"custom-properties","docProps/custom.xml"))+"</Relationships>");
             StringBuilder types = new StringBuilder("<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'>"

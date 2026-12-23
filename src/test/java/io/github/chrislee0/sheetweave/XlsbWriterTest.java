@@ -282,7 +282,7 @@ public class XlsbWriterTest {
         }
         Map<String,byte[]> parts=unzip(out.toByteArray());
         byte[] book=parts.get("xl/workbook.bin"), sheet=parts.get(SHEET);
-        assertEquals(1,records(book,0x9c).get(2).getInt(0));
+        assertEquals(2,records(book,0x9c).get(2).getInt(0));
         ByteBuffer name=one(book,39);
         assertEquals("_sw_list_1",text(name,9));
         assertEquals(15,name.getInt());

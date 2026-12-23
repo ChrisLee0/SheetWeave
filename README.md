@@ -441,7 +441,7 @@ Declare `xmlns:sw="urn:sheetweave"` on the workbook. Table elements and `span` u
 |---|---|---|
 | `sw:workbook` | Document | At least one sheet |
 | `sw:property` | Workbook, before sheets | Required `name` and `value` for a string document property |
-| `sw:sheet` | Workbook | Required `name`, optional `widths`, `widths-pixels` or `widths-raw`, `freeze-cols`, `freeze-rows`, `used-range` and `show-grid-lines` |
+| `sw:sheet` | Workbook | Required `name`, optional `widths`, `widths-pixels` or `widths-raw`, `freeze-cols`, `freeze-rows`, `used-range`, `show-grid-lines`, `visibility` and `active` |
 | `sw:ignore-error` | Sheet | Required `range` and `type`. Consumes no row |
 | `sw:text` | Sheet | One row with optional `span`, `height`, `sw:if`, `sw:value` and `format` |
 | `sw:spacer` | Sheet | `rows` defaults to 1. Supports `sw:if` |
@@ -626,6 +626,28 @@ sheet.ignoreErrors("C2", IgnoredError.FORMULA, IgnoredError.EVAL_ERROR);
 - `hideGridLines()` is equivalent to `showGridLines(false)`. Set widths, gridlines and panes before the first row, including title rows.
 - `property(name, value)` stores string metadata. Both builders accept it. A template property overrides an identically named Java property. Avoid names differing only in case and never store secrets here.
 
+### Choose the opening sheet and hide tabs
+
+Configure each tab before its first row. At least one sheet must be visible. Select at most one visible sheet across Java and appended templates. Without an explicit selection the first visible sheet opens.
+
+```java
+book.sheet("Cover").row("Orders");
+book.sheet("Summary").active().row("Total", 42);
+book.sheet("Lookup").hidden().row("North");
+book.sheet("Config").veryHidden().row("Version", 1);
+```
+
+```xml
+<sw:workbook xmlns:sw="urn:sheetweave">
+  <sw:sheet name="Cover"><sw:text>Orders</sw:text></sw:sheet>
+  <sw:sheet name="Summary" active="true"><sw:text>Total</sw:text></sw:sheet>
+  <sw:sheet name="Lookup" visibility="hidden"/>
+  <sw:sheet name="Config" visibility="veryHidden"/>
+</sw:workbook>
+```
+
+Use `hidden` for a tab users can unhide in Excel. Use `veryHidden` to omit it from Excel’s Unhide dialog. Both retain the data. In a LibreOffice XLSB-to-XLSX conversion test, `veryHidden` became `hidden`.
+
 ### Keep widths beside header labels
 
 Move each Header or th together with its width when reordering columns. Omit a width to keep the existing or default column size.
@@ -777,7 +799,7 @@ sheet.protect().blocks(columns.rows(orders));
 
 - Bind the XML example with `.bind("statuses", status).bind("orders", orders)`. A String array or Iterable of strings also works. Prefer a single immutable Dropdown to avoid rebuilding option lists, especially with single-use sources.
 - One rule can cover multiple ranges. Equal rules are grouped within a sheet. Use disjoint targets. Up to 1,024 separate ranges per rule and 32,767 nonempty strings per source are supported. Use `.allowBlank(false)` to turn off Excel's Ignore blank option. Invalid typed input triggers a Stop alert. Custom title and message lengths are limited to 32 and 225 UTF-16 units. Existing values, imports and pasted data need separate business validation.
-- Short, simple XLSX lists are inline. Lists exceeding 255 characters including separators, or containing commas, quotes, semicolons or line breaks, use named ranges. XLSB and `.shared()` always use references. Equal shared options in the same order are stored once per workbook, even with different error messages. A single hidden sheet is appended at close. Hiding does not provide confidentiality.
+- Short, simple XLSX lists are inline. Lists exceeding 255 characters including separators, or containing commas, quotes, semicolons or line breaks, use named ranges. XLSB and `.shared()` always use references. Equal shared options in the same order are stored once per workbook, even with different error messages. When needed, the writer appends one `veryHidden` sheet at close. A user-supplied `Dropdown.fromRange` keeps the source sheet’s visibility. Hiding does not provide confidentiality.
 - Already have a list? `Dropdown.fromRange("Catalog", "A2:A20")` references an existing row or column, even on a later sheet. No extra sheet is needed. Supply A1 coordinates without dollar signs and omit headers.
 - Validation does not unlock protected cells. Opt in using `Cell.of(value).unlocked()`, `Details.unlocked()` or SCSS `-excel-locked: false`. This only affects cells actually written. A whole-column rule alone does not make unused locked rows editable.
 

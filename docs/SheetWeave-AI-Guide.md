@@ -237,7 +237,7 @@ public final class DeliveryExport {
 | 文件加密 | `SheetWeave.workbook(book -> book.sheet("Items").row("ID")).encrypt(openPassword).tempDirectory(dir).writeTo(out)`。密码由调用方提供，不进 XML、日志和源码。加密时需要先确定长度和完整性信息，非内存模式暂存密文。 |
 | 忽略错误 | `sheet.ignoreErrors()` 对整张表忽略全部已支持错误，只有明确需要才使用。一般选择具体区域和枚举。 |
 
-默认使用短列表内联或由库选择引用。`shared()` 强制共享选项源，库按需写入隐藏表。已有区域可用 `Dropdown.fromRange("Options", "A2:A20")`。下拉错误消息针对交互输入，业务校验仍由应用负责。
+默认使用短列表内联或由库选择引用。`shared()` 强制共享选项源，库按需写入 veryHidden 表。已有来源表的可见性由调用方决定。已有区域可用 `Dropdown.fromRange("Options", "A2:A20")`。下拉错误消息针对交互输入，业务校验仍由应用负责。
 
 ### XML 链接
 
@@ -270,6 +270,11 @@ public final class DeliveryExport {
 - 每种固定布局在服务字段中持有一个 `TemplateCache.resources("Delivery.sw.xml", "Delivery.scss")`。调用 `cache.render()` 后绑定当前请求数据。组件用 `new TemplateCache(() -> 新建并编译布局的方法())`，不要捕获请求对象、游标或输出流。
 - 开发时用 `TemplateCache.files(xmlPath, scssPath)` 和 `cache.debug(true)`，每次新建渲染都会重新读取。关闭调试用 `cache.debug(false)`。需要按需更新时用 `cache.clear()`。
 - 单个 th 或 td 的差异直接写属性，例如 `<th textAlign="center" verticalAlign="center" backgroundColor="#305496" bold="true" fontSize="14">地区</th>`、`<td textAlign="left" indent="1" italic="true" sw:value="d.name"/>`。不生成 style 字符串。重复样式放入 SCSS。
+
+### 打开页与隐藏表
+
+- 每张表写第一行前设置 `sheet.active()`、`sheet.hidden()` 或 `sheet.veryHidden()`。XML 使用 `<sw:sheet name="Summary" active="true"/>` 和 `<sw:sheet name="Lookup" visibility="veryHidden"/>`。
+- 至少一张表可见。最多指定一张可见表为活动页，否则默认打开第一张可见表。隐藏不保护敏感数据。
 
 ### 严格 XML 和组件
 

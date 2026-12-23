@@ -602,7 +602,7 @@ public class SheetWeaveTest {
             book.sheet("Other").dropdown("C1",Dropdown.of("East, West","A&B").error("Title","Message"));
         }
         String book=part(out.toByteArray(),"workbook.xml");
-        assertTrue(book.contains("name='_sw_lists_2' state='hidden'"));
+        assertTrue(book.contains("name='_sw_lists_2' state='veryHidden'"));
         assertEquals(2,book.split("<definedName ").length-1);
         assertTrue(book.contains("!$A$1:$A$2") && book.contains("!$A$3:$A$3"));
         assertTrue(part(out.toByteArray(),"worksheets/sheet2.xml").contains("<formula1>_sw_list_1</formula1>"));
@@ -620,6 +620,7 @@ public class SheetWeaveTest {
         String xml=part(out.toByteArray(),"workbook.xml");
         assertTrue(xml.contains("Team&apos;&apos;s list&apos;!$B$2:$B$3"));
         assertFalse(xml.contains("state='hidden'"));
+        assertFalse(xml.contains("state='veryHidden'"));
         assertThrows(SheetWeaveException.class,()->Dropdown.fromRange("Source","A1:B2"));
         assertThrows(SheetWeaveException.class,()->Dropdown.of());
         assertThrows(SheetWeaveException.class,()->Dropdown.of("A").error("",""));

@@ -102,6 +102,7 @@ Choose a tag in the right column to jump directly to its attribute row. The same
 
 | Name | Available on |
 | --- | --- |
+| `active` | [`sw:sheet`](#sw-sheet--active) |
 | `align` | [`sw:column`](#sw-column--align) |
 | `auto-filter` | [`sw:sheet`](#sw-sheet--auto-filter) |
 | `backgroundColor` | [`th`](#th--backgroundcolor), [`td`](#td--backgroundcolor) |
@@ -156,6 +157,7 @@ Choose a tag in the right column to jump directly to its attribute row. The same
 | `used-range` | [`sw:sheet`](#sw-sheet--used-range) |
 | `value` | [`sw:property`](#sw-property--value), [`sw:out`](#sw-out--value) |
 | `verticalAlign` | [`th`](#th--verticalalign), [`td`](#td--verticalalign) |
+| `visibility` | [`sw:sheet`](#sw-sheet--visibility) |
 | `width` | [`th`](#th--width), [`sw:column`](#sw-column--width) |
 | `width-pixels` | [`th`](#th--width-pixels), [`sw:column`](#sw-column--width-pixels) |
 | `width-raw` | [`th`](#th--width-raw), [`sw:column`](#sw-column--width-raw) |
@@ -311,6 +313,8 @@ Create a worksheet. Blocks write from top to bottom in declaration order. Valida
 | <a id="sw-sheet--id"></a>`id` | Optional | `report` | Match #report. Use a selector-safe identifier. |
 | <a id="sw-sheet--class"></a>`class` | Optional | `money loss` | Space-separated classes. Both .money and .loss match. |
 | <a id="sw-sheet--name"></a>`name` | Required | `Orders` | 1–31 characters, unique ignoring case. Exclude [ ] : * ? / and backslash. |
+| <a id="sw-sheet--visibility"></a>`visibility` | Optional | `veryHidden` | visible (default), hidden or veryHidden. Keep at least one sheet visible. Only hidden tabs appear in Excel’s Unhide dialog. |
+| <a id="sw-sheet--active"></a>`active` | Optional | `true` | Boolean, default false. Select at most one visible tab. Without a selection the first visible tab opens. |
 | <a id="sw-sheet--used-range"></a>`used-range` | Optional | `A1:C51` | Exact generated bounds. Omit when the final size is unknown. |
 | <a id="sw-sheet--widths"></a>`widths` | Optional | `20,14.5` | Comma-separated character widths, each above 0 through 254.29. Choose one width unit. |
 | <a id="sw-sheet--widths-pixels"></a>`widths-pixels` | Optional | `145,89` | Comma-separated integer pixels including padding, 1–1785. Choose one width unit. |
@@ -324,7 +328,7 @@ Create a worksheet. Blocks write from top to bottom in declaration order. Valida
 | <a id="sw-sheet--freeze-cols"></a>`freeze-cols` | Optional | `1` | Freeze the first 1–16,383 columns. Omit for none. |
 
 ```xml
-<sw:sheet name="Sales" widths="24,15" freeze-rows="1" auto-filter="true"><sw:text>Sales</sw:text></sw:sheet>
+<sw:sheet name="Sales" active="true" widths="24,15" freeze-rows="1" auto-filter="true"><sw:text>Sales</sw:text></sw:sheet>
 ```
 
 [↑ Tags](#tags) · [Attributes](#attributes) · [SCSS](#scss) · [中文](Template-Reference.zh-CN.md#sw-sheet)
@@ -813,6 +817,8 @@ Use exactly one destination. Use native for a rich label. Supported targets incl
 <a id="sw-dropdown"></a>
 
 ## `<sw:dropdown>`
+
+Generated option sheets use `veryHidden`. Inline options need no helper sheet. A range reference preserves the user-defined visibility of its source sheet.
 
 Apply list validation to a fixed rectangle without writing data. For a variable row count use sw:column dropdown.
 

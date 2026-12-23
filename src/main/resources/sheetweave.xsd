@@ -166,6 +166,17 @@
     </xs:choice>
     <xs:attributeGroup ref="sw:Style"/>
     <xs:attribute name="name" type="sw:SheetName" use="required"/>
+    <xs:attribute name="visibility" default="visible">
+      <xs:annotation><xs:documentation>工作表可见性。工作簿至少保留一张可见表。</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:restriction base="xs:string">
+        <xs:enumeration value="visible"/>
+        <xs:enumeration value="hidden"/>
+        <xs:enumeration value="veryHidden"/>
+      </xs:restriction></xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="active" type="xs:boolean" default="false">
+      <xs:annotation><xs:documentation>打开时显示此表。最多指定一张可见表，默认打开第一张可见表。</xs:documentation></xs:annotation>
+    </xs:attribute>
     <xs:attribute name="used-range" type="sw:Range">
       <xs:annotation><xs:documentation>可选的实际数据范围，例如 A1:C101。行数未知时省略。填写时必须与生成结果一致。</xs:documentation></xs:annotation>
     </xs:attribute>

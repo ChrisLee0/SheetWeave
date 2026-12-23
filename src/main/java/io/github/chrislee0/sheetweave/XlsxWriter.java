@@ -20,9 +20,12 @@ public final class XlsxWriter extends WorkbookWriter {
     }
 
     @Override void writeWorkbook() {
-        emit("<workbook xmlns='"+MAIN+"' xmlns:r='"+REL+"'><sheets>");
+        emit("<workbook xmlns='"+MAIN+"' xmlns:r='"+REL+"'><bookViews><workbookView firstSheet='"
+            +firstVisible()+"' activeTab='"+openingTab()+"'/></bookViews><sheets>");
         for (int i=1; i<=names.size(); i++) {
-            emit("<sheet name='"+escape(names.get(i-1))+"'"+(i-1==lists.hidden ? " state='hidden'" : "")+" sheetId='"+i+"' r:id='rId"+i+"'/>");
+            Sheet.Visibility state = visibility.get(i-1);
+            String attr = state == Sheet.Visibility.VISIBLE ? "" : " state='"+state.xml+"'";
+            emit("<sheet name='"+escape(names.get(i-1))+"'"+attr+" sheetId='"+i+"' r:id='rId"+i+"'/>");
         }
         emit("</sheets>");
         if (!lists.names.isEmpty()) {
@@ -93,8 +96,9 @@ public final class XlsxWriter extends WorkbookWriter {
 
         @Override void start(boolean gridlines, int x, int y, Map<Integer,Double> columns) {
             if (declared!=null) emit("<dimension ref='"+declared.address+"'/>");
-            if (!gridlines || x+y>0) {
-                emit("<sheetViews><sheetView workbookViewId='0' showGridLines='"+(gridlines?1:0)+"'>");
+            if (!gridlines || x+y>0 || currentSelected()) {
+                emit("<sheetViews><sheetView workbookViewId='0' showGridLines='"+(gridlines?1:0)+"'"
+                    +(currentSelected() ? " tabSelected='1'" : "")+">");
                 if (x+y>0) {
                     String pane = x==0 ? "bottomLeft" : y==0 ? "topRight" : "bottomRight";
                     emit("<pane xSplit='"+x+"' ySplit='"+y

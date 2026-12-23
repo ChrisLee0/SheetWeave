@@ -22,7 +22,7 @@ Replace `SalesReport` with the class for your use case. All output goes under `t
 | Group and export orders | [DeliveryReport](DeliveryReport.java) | [Summary](delivery/Summary.sw.xml) and [declarative detail columns](delivery/Details.sw.xml) share [one stylesheet](delivery/Report.scss). Default totals are 54 on time and 18 delayed |
 | Combine XML and Java | [HybridReport](HybridReport.java) | [Cover](hybrid/Summary.sw.xml) followed by 2, 2 and 1 detail rows on separate sheets |
 | Stream a large cursor | [StreamingReport](StreamingReport.java) | `large.xlsx` or `large.xlsb` repeats the header on each page and appends a count |
-| Validate user input | [DropdownReport](DropdownReport.java) | Reusable options on a hidden sheet, editable status cells and an invalid-entry message |
+| Validate user input | [DropdownReport](DropdownReport.java) | Opens on Entry. Warehouses is hidden. The generated status list is veryHidden. Orders allows edits to status cells |
 | Encrypt and protect a workbook | [ProtectedReport](ProtectedReport.java) | Set distinct disposable `SHEETWEAVE_OPEN` and `SHEETWEAVE_EDIT` environment variables. Open the file, filter Warehouse, then unlock a cell |
 
 ## Edit a template without restarting

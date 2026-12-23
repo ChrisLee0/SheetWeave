@@ -19,11 +19,15 @@ public final class DropdownReport {
             SheetWeave.workbook(book -> {
                 book.sheet("Orders").freezeTopRow().protect().autoFilter()
                     .details(layout, Arrays.asList("ORD-001", "ORD-002", "ORD-003"));
-                book.sheet("Entry").freezeTopRow()
+                book.sheet("Entry").active().freezeTopRow()
                     .header(heading, Header.of("Order ID", 18), Header.of("Status", 20), Header.of("Warehouse", 22))
                     .dropdownColumn("B", 2, status)
-                    .dropdownColumn("C", 2, Dropdown.of("North", "South"))
+                    .dropdownColumn("C", 2, Dropdown.fromRange("Warehouses", "A2:A3"))
                     .styledRow(grid, "ORD-004", "Shipped", "North");
+                // This user-owned list can be unhidden. The shared status list is veryHidden.
+                book.sheet("Warehouses").hidden()
+                    .header(heading, Header.of("Warehouse", 22))
+                    .styledRow(grid, "North").styledRow(grid, "South");
             }).writeTo(path);
         }
     }

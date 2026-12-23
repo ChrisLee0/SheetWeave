@@ -20,16 +20,52 @@ public final class Sheet {
         this.data = data;
     }
 
+    public enum Visibility {
+        VISIBLE("visible", 0), HIDDEN("hidden", 1), VERY_HIDDEN("veryHidden", 2);
+
+        final String xml;
+        final int binary;
+
+        Visibility(String xml, int binary) {
+            this.xml = xml;
+            this.binary = binary;
+        }
+
+        static Visibility parse(String value) {
+            for (Visibility v : values()) if (v.xml.equals(value)) return v;
+            throw new SheetWeaveException("Invalid sheet visibility: " + value);
+        }
+    }
+
+    /** Choose the opening tab before writing rows. Only one visible sheet may be active. */
+    public Sheet active() {
+        ensureOpen();
+        check(index<0, "Set the active sheet before writing rows");
+        book.activateCurrent();
+        return this;
+    }
+
+    /** Configure the tab before writing rows. Hiding a sheet does not encrypt its contents. */
+    public Sheet visibility(Visibility visibility) {
+        ensureOpen();
+        check(index<0, "Set sheet visibility before writing rows");
+        book.currentVisibility(Objects.requireNonNull(visibility, "visibility"));
+        return this;
+    }
+
+    public Sheet hidden() { return visibility(Visibility.HIDDEN); }
+    public Sheet veryHidden() { return visibility(Visibility.VERY_HIDDEN); }
+
     /** Declare exact used bounds before the first row for readers that require dimensions. */
     public Sheet usedRange(String address) {
-        active();
+        ensureOpen();
         check(index<0, "Set the used range before writing rows");
         data.declared = Range.parse(address);
         return this;
     }
 
     public Sheet showGridLines(boolean show) {
-        active();
+        ensureOpen();
         check(index<0,"Set gridlines before writing rows");
         gridlines=show;
         return this;
@@ -38,13 +74,13 @@ public final class Sheet {
 
     /** Prevent accidental edits. Existing filters stay usable. */
     public Sheet protect() {
-        active();
+        ensureOpen();
         data.protectedSheet = true;
         return this;
     }
 
     public Sheet protect(String password) {
-        active();
+        ensureOpen();
         data.protection = new OfficePassword(password, false);
         return protect();
     }
@@ -61,7 +97,7 @@ public final class Sheet {
     public Sheet autoFilter(String range) { return filter(Range.parse(range), -1); }
 
     private Sheet filter(Range range, int header) {
-        active();
+        ensureOpen();
         check(!data.filterEnabled, "Only one AutoFilter is allowed per sheet");
         data.filterEnabled = true;
         data.filter = range;
@@ -71,7 +107,7 @@ public final class Sheet {
 
     /** Apply validation to a rectangle without creating any cells. */
     public Sheet dropdown(String range, Dropdown dropdown) {
-        active();
+        ensureOpen();
         Range parsed=Range.parse(range);
         Objects.requireNonNull(dropdown);
         DropdownLists.Rule rule=data.dropdowns.computeIfAbsent(dropdown,d -> {
@@ -95,14 +131,14 @@ public final class Sheet {
 
     /** Suppress all background error checks on this sheet without changing cell values. */
     public Sheet ignoreErrors() {
-        active();
+        ensureOpen();
         ignored.clear();
         return ignoreErrors(FULL_SHEET, IgnoredError.values());
     }
 
     /** A single A1 reference or inclusive rectangle. May be called after the rows. */
     public Sheet ignoreErrors(String range, IgnoredError... checks) {
-        active();
+        ensureOpen();
         Range parsed=Range.parse(range);
         String key=parsed.address;
         check(checks.length>0,"Specify an error check");
@@ -113,7 +149,7 @@ public final class Sheet {
         return this;
     }
 
-    private void active() { check(!finished && book.isCurrent(this), "Sheet closed"); }
+    private void ensureOpen() { check(!finished && book.isCurrent(this), "Sheet closed"); }
 
     /** Freeze the first row without changing frozen columns. */
     public Sheet freezeTopRow() { return freezeTopRow(1); }
@@ -122,7 +158,7 @@ public final class Sheet {
     public Sheet freezeTopRow(int rows) { return freeze(x, rows); }
 
     public Sheet freeze(int cols, int rows) {
-        active();
+        ensureOpen();
         check(index<0 && cols>=0 && cols<MAX_COLUMNS && rows>=0 && rows<MAX_ROWS,"Invalid or late freeze");
         x=cols; y=rows;
         return this;
@@ -144,7 +180,7 @@ public final class Sheet {
 
     /** Write unmodified SpreadsheetML column widths. */
     public Sheet widthRaw(double... values) {
-        active();
+        ensureOpen();
         check(!started && values.length<=MAX_COLUMNS-widths,"Too many columns or late width");
         for (double w:values) ColumnWidths.raw(w);
         for (double w : values) {
@@ -173,7 +209,7 @@ public final class Sheet {
 
     /** Write a header as the first row or after a single title row. */
     public Sheet header(Map<String,String> style, Header... headers) {
-        active();
+        ensureOpen();
         check(!started && headers.length>0 && headers.length<=MAX_COLUMNS,"Invalid or late header");
         Object[] labels=new Object[headers.length];
         for (int i=0;i<headers.length;i++) {
@@ -236,7 +272,7 @@ public final class Sheet {
     }
 
     private void advance(int r) {
-        active();
+        ensureOpen();
         check(r>=0 && r>=index && r<MAX_ROWS,"Excel row limit exceeded or out of order");
         if (index!=r) {
             flushRow();
@@ -249,7 +285,7 @@ public final class Sheet {
 
     /** Append blocks vertically. Horizontal groups consume one row per active lane. */
     public Sheet blocks(RowBlock... blocks) {
-        active();
+        ensureOpen();
         RowBlock.write(this,index+1,blocks);
         return this;
     }
@@ -262,7 +298,7 @@ public final class Sheet {
     public Sheet rows(Iterable<Object[]> source) { return blocks(RowBlock.rows(source)); }
 
     void requireEmpty() {
-        active();
+        ensureOpen();
         check(index < 0, "Page setup must not write rows");
     }
 

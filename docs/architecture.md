@@ -60,12 +60,14 @@ BrtWsDim precedes the sheet data and is optional. Small sheets fit in the first 
 
 The package follows [ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) Part 1 §18 and Part 2. Package relationships select the workbook and optional custom properties. Workbook relationships select sheets and styles. Content types identify the parts.
 
+Tab visibility is stored in workbook order. Worksheet views mark only an explicitly selected tab so a later choice cannot leave two sheets selected in a forward-only stream. The final workbook view uses the first visible tab as its fallback. Both indexes include preceding hidden sheets.
+
 ## Verification
 
 Run `mvn clean verify` and the [examples](../examples/README.md). Regression tests exercise one-pass sources, mixed Map and bean inputs, alias scoping, header placement, text escaping, data types, output modes and cleanup. For writer changes, compare the unzipped XML parts and inspect BIFF12 framing and payloads with the independent decoder in `WorkbookParts`. ZIP timestamps can differ between runs. Use a spreadsheet viewer for visual checks across platforms.
 
 ## Resource limits
 
-Formula links are serialized with the cell. `NativeLinks` replays a compressed log to write sheet records and external relationships. Native links are limited to 65,530 per sheet. Reuse `Dropdown` rules over ranges. `DropdownLists` deduplicates option sources and writes a hidden sheet when references are required.
+Formula links are serialized with the cell. `NativeLinks` replays a compressed log to write sheet records and external relationships. Native links are limited to 65,530 per sheet. Reuse `Dropdown` rules over ranges. `DropdownLists` deduplicates option sources and writes a veryHidden sheet when references are required.
 
 Heap use also depends on distinct styles, merges, rich strings, application data, driver buffering and concurrency. See the [benchmark and scale checks](../benchmarks/README.md) and [limits](../README.md#limits).

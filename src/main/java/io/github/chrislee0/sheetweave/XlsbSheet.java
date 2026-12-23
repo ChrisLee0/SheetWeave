@@ -7,7 +7,6 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 /** MS-XLSB 2.1.7.62 and 2.2.1. BrtWsDim is optional, so no row count or seek is needed. */
 final class XlsbSheet extends SheetData {
     private final XlsbWriter book;
-    private final boolean selected;
     private final Biff12 out = new Biff12();
     private final Biff12 cells = new Biff12();
     private final Biff12 merges = new Biff12();
@@ -16,15 +15,14 @@ final class XlsbSheet extends SheetData {
     private OutputStream destination;
     private DeferredRows deferred;
 
-    XlsbSheet(XlsbWriter book, Styles styles, boolean selected) {
+    XlsbSheet(XlsbWriter book, Styles styles) {
         super(styles);
         this.book = book;
-        this.selected = selected;
     }
 
     @Override void start(boolean gridlines, int x, int y, Map<Integer,Double> columns) {
         out.empty(0x85); // BrtBeginWsViews
-        int flags = 0x398 | (gridlines ? 4 : 0) | (selected ? 64 : 0);
+        int flags = 0x398 | (gridlines ? 4 : 0) | (book.currentSelected() ? 64 : 0);
         out.header(0x89,30).u16(flags).u32(0).u32(0).u32(0).u32(64)
             .u16(100).u16(0).u16(0).u16(0).u32(0);
         if (x+y>0) {

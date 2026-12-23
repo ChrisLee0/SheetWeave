@@ -102,6 +102,7 @@ public void export(Iterable<?> rows, java.nio.file.Path output) throws java.io.I
 
 | 名称 | 适用标签 |
 | --- | --- |
+| `active` | [`sw:sheet`](#sw-sheet--active) |
 | `align` | [`sw:column`](#sw-column--align) |
 | `auto-filter` | [`sw:sheet`](#sw-sheet--auto-filter) |
 | `backgroundColor` | [`th`](#th--backgroundcolor), [`td`](#td--backgroundcolor) |
@@ -156,6 +157,7 @@ public void export(Iterable<?> rows, java.nio.file.Path output) throws java.io.I
 | `used-range` | [`sw:sheet`](#sw-sheet--used-range) |
 | `value` | [`sw:property`](#sw-property--value), [`sw:out`](#sw-out--value) |
 | `verticalAlign` | [`th`](#th--verticalalign), [`td`](#td--verticalalign) |
+| `visibility` | [`sw:sheet`](#sw-sheet--visibility) |
 | `width` | [`th`](#th--width), [`sw:column`](#sw-column--width) |
 | `width-pixels` | [`th`](#th--width-pixels), [`sw:column`](#sw-column--width-pixels) |
 | `width-raw` | [`th`](#th--width-raw), [`sw:column`](#sw-column--width-raw) |
@@ -311,6 +313,8 @@ byte[] bytes = plan.render("note", "Reviewed").build();
 | <a id="sw-sheet--id"></a>`id` | 可选 | `report` | 匹配 #report，建议使用可用于选择器的标识符。 |
 | <a id="sw-sheet--class"></a>`class` | 可选 | `money loss` | 空格分隔，.money 和 .loss 均可命中。 |
 | <a id="sw-sheet--name"></a>`name` | 必填 | `Orders` | 1–31 字符，忽略大小写后唯一。禁用 [ ] : * ? / 和反斜杠。 |
+| <a id="sw-sheet--visibility"></a>`visibility` | 可选 | `veryHidden` | visible（默认）、hidden 或 veryHidden。至少保留一张可见表。只有普通隐藏表会出现在 Excel 取消隐藏列表中。 |
+| <a id="sw-sheet--active"></a>`active` | 可选 | `true` | 布尔值，默认 false。最多指定一张可见活动表。未指定时打开第一张可见表。 |
 | <a id="sw-sheet--used-range"></a>`used-range` | 可选 | `A1:C51` | 必须等于实际输出区域。尺寸未知时省略。 |
 | <a id="sw-sheet--widths"></a>`widths` | 可选 | `20,14.5` | 逗号分隔显示字符宽度，大于 0 且不超过 254.29。三种单位互斥。 |
 | <a id="sw-sheet--widths-pixels"></a>`widths-pixels` | 可选 | `145,89` | 逗号分隔含边距的整数像素，1–1785。三种单位互斥。 |
@@ -324,7 +328,7 @@ byte[] bytes = plan.render("note", "Reviewed").build();
 | <a id="sw-sheet--freeze-cols"></a>`freeze-cols` | 可选 | `1` | 冻结左侧 1–16,383 列，省略不冻结。 |
 
 ```xml
-<sw:sheet name="Sales" widths="24,15" freeze-rows="1" auto-filter="true"><sw:text>Sales</sw:text></sw:sheet>
+<sw:sheet name="Sales" active="true" widths="24,15" freeze-rows="1" auto-filter="true"><sw:text>Sales</sw:text></sw:sheet>
 ```
 
 [↑ 标签](#tags) · [属性](#attributes) · [SCSS](#scss) · [English](Template-Reference.md#sw-sheet)
@@ -813,6 +817,8 @@ XSD 接受 id 和 class，但该节点没有独立的样式解析。需要控制
 <a id="sw-dropdown"></a>
 
 ## `<sw:dropdown>`
+
+自动生成的选项表使用 `veryHidden`。内联选项不生成辅助表。引用已有区域时保留源表的可见性。
 
 为固定区域添加列表验证，不写数据。行数不固定时用 sw:column 的 dropdown。
 

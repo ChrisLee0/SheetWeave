@@ -51,7 +51,6 @@ final class DropdownLists {
 
     final Map<Dropdown.Source,Name> names=new LinkedHashMap<>();
     private int nextRow, column;
-    int hidden=-1;
 
     Rule register(Dropdown d, boolean binary) {
         if (!binary && !d.shared && d.source.inline!=null) return new Rule(d,null);
@@ -90,8 +89,7 @@ final class DropdownLists {
         if (columns.isEmpty()) return;
         String helper="_sw_lists";
         for (int i=2;book.sheetIndex(helper)>=0;i++) helper="_sw_lists_"+i;
-        hidden=book.names.size();
-        Sheet sheet=book.sheet(helper);
+        Sheet sheet=book.sheet(helper).veryHidden();
         // Keep the immutable source lists in place, even when packing many lists into a column.
         int[] listIndex=new int[columns.size()], offset=new int[columns.size()];
         sheet.usedRange("A1:"+SheetData.ref(rows-1,columns.size()-1));
@@ -106,5 +104,6 @@ final class DropdownLists {
                 }
             }
         }
+        sheet.finish();
     }
 }

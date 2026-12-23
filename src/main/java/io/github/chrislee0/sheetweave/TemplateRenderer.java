@@ -17,6 +17,7 @@ final class TemplateRenderer {
         Compiler compiler=new Compiler(components,grammar);
         StyleNode parent=StyleNode.from(root,null);
         Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        boolean hasVisible = false, hasActive = false;
         for (Element element : children(root)) {
             String name=element.getAttribute("name");
             if ("property".equals(element.getLocalName())) {
@@ -26,6 +27,14 @@ final class TemplateRenderer {
             }
             WorkbookWriter.validateSheetName(name);
             check(names.add(name), "Duplicate sheet name");
+            Sheet.Visibility visibility = element.hasAttribute("visibility")
+                ? Sheet.Visibility.parse(element.getAttribute("visibility")) : Sheet.Visibility.VISIBLE;
+            String activeValue = element.getAttribute("active").trim();
+            boolean active = "true".equals(activeValue) || "1".equals(activeValue);
+            check(!active || visibility == Sheet.Visibility.VISIBLE, "A hidden sheet cannot be active");
+            check(!active || !hasActive, "Only one sheet may be active");
+            hasVisible |= visibility == Sheet.Visibility.VISIBLE;
+            hasActive |= active;
             String range=element.getAttribute("used-range");
             if (!range.isEmpty()) Range.parse(range);
             String protect=element.getAttribute("protect").trim();
@@ -41,7 +50,8 @@ final class TemplateRenderer {
             int x=integer(element,"freeze-cols",0), y=integer(element,"freeze-rows",0);
             Plan plan=compiler.blocks(children(element),StyleNode.from(element,parent),styles,null);
             actions.add((book,scope) -> {
-                Sheet sheet=book.sheet(name).freeze(x,y);
+                Sheet sheet=book.sheet(name).visibility(visibility).freeze(x,y);
+                if (active) sheet.active();
                 if (!range.isEmpty()) sheet.usedRange(range);
                 if (!passwordKey.isEmpty()) {
                     Object password=scope.values.get(passwordKey);
@@ -57,6 +67,7 @@ final class TemplateRenderer {
                 RowFlow.write(sheet, 0, cursor, false);
             });
         }
+        check(hasVisible, "At least one visible sheet is required");
     }
 
     void render(WorkbookWriter workbook, Map<String,?> model) {
