@@ -85,6 +85,8 @@ Use TemplateCache.files(xmlPath, scssPath) and debug(true) for live edits. clear
 | [`sw:when`](#sw-when) | `test` | Emit mixed text on the first true condition |
 | [`sw:otherwise`](#sw-otherwise) | — | Supply fallback text |
 | [`a`](#a) | — | Use exactly one destination |
+| [`sw:conditional-format`](#sw-conditional-format) | `range`, `formula`, `class` | Change colors when a formula is true |
+| [`sw:validation`](#sw-validation) | `range`, `formula` | Reject invalid direct entry |
 | [`sw:dropdown`](#sw-dropdown) | `range`, `options` | Apply list validation to a fixed rectangle without writing data |
 | [`sw:ignore-error`](#sw-ignore-error) | — | Suppress Excel warnings |
 | [`sw:component`](#sw-component) | — | Root of a separately registered layout |
@@ -104,21 +106,26 @@ Choose a tag in the right column to jump directly to its attribute row. The same
 | --- | --- |
 | `active` | [`sw:sheet`](#sw-sheet--active) |
 | `align` | [`sw:column`](#sw-column--align) |
+| `allowBlank` | [`sw:validation`](#sw-validation--allowblank) |
 | `auto-filter` | [`sw:sheet`](#sw-sheet--auto-filter) |
 | `backgroundColor` | [`th`](#th--backgroundcolor), [`td`](#td--backgroundcolor) |
 | `bold` | [`th`](#th--bold), [`td`](#td--bold) |
-| `class` | [`sw:workbook`](#sw-workbook--class), [`sw:sheet`](#sw-sheet--class), [`sw:text`](#sw-text--class), [`sw:spacer`](#sw-spacer--class), [`table`](#table--class), [`thead`](#thead--class), [`tbody`](#tbody--class), [`tfoot`](#tfoot--class), [`tr`](#tr--class), [`th`](#th--class), [`td`](#td--class), [`sw:details`](#sw-details--class), [`sw:column`](#sw-column--class), [`span`](#span--class), [`sw:out`](#sw-out--class), [`sw:choose`](#sw-choose--class), [`sw:when`](#sw-when--class), [`sw:otherwise`](#sw-otherwise--class), [`a`](#a--class) |
+| `class` | [`sw:workbook`](#sw-workbook--class), [`sw:sheet`](#sw-sheet--class), [`sw:text`](#sw-text--class), [`sw:spacer`](#sw-spacer--class), [`table`](#table--class), [`thead`](#thead--class), [`tbody`](#tbody--class), [`tfoot`](#tfoot--class), [`tr`](#tr--class), [`th`](#th--class), [`td`](#td--class), [`sw:details`](#sw-details--class), [`sw:column`](#sw-column--class), [`span`](#span--class), [`sw:out`](#sw-out--class), [`sw:choose`](#sw-choose--class), [`sw:when`](#sw-when--class), [`sw:otherwise`](#sw-otherwise--class), [`a`](#a--class), [`sw:conditional-format`](#sw-conditional-format--class) |
 | `colspan` | [`th`](#th--colspan), [`td`](#td--colspan) |
 | `columns` | [`sw:lane`](#sw-lane--columns) |
 | `data` | [`sw:details`](#sw-details--data), [`ui:*`](#ui-custom--data) |
 | `default` | [`sw:prop`](#sw-prop--default) |
 | `dropdown` | [`sw:column`](#sw-column--dropdown) |
+| `enabledWhen` | [`sw:dropdown`](#sw-dropdown--enabledwhen) |
+| `errorMessage` | [`sw:validation`](#sw-validation--errormessage) |
+| `errorTitle` | [`sw:validation`](#sw-validation--errortitle) |
 | `even-background` | [`table`](#table--even-background), [`sw:details`](#sw-details--even-background) |
 | `even-color` | [`table`](#table--even-color), [`sw:details`](#sw-details--even-color) |
 | `field` | [`sw:column`](#sw-column--field) |
 | `filter-header` | [`sw:sheet`](#sw-sheet--filter-header) |
 | `fontSize` | [`th`](#th--fontsize), [`td`](#td--fontsize) |
 | `format` | [`sw:text`](#sw-text--format), [`th`](#th--format), [`td`](#td--format), [`sw:column`](#sw-column--format) |
+| `formula` | [`sw:conditional-format`](#sw-conditional-format--formula), [`sw:validation`](#sw-validation--formula) |
 | `freeze-cols` | [`sw:sheet`](#sw-sheet--freeze-cols) |
 | `freeze-rows` | [`sw:sheet`](#sw-sheet--freeze-rows) |
 | `gap` | [`sw:horizontal`](#sw-horizontal--gap) |
@@ -138,11 +145,12 @@ Choose a tag in the right column to jump directly to its attribute row. The same
 | `prop-name` | [`ui:*`](#ui-custom--prop-name) |
 | `protect` | [`sw:sheet`](#sw-sheet--protect) |
 | `protect-with` | [`sw:sheet`](#sw-sheet--protect-with) |
-| `range` | [`sw:dropdown`](#sw-dropdown--range), [`sw:ignore-error`](#sw-ignore-error--range) |
+| `range` | [`sw:dropdown`](#sw-dropdown--range), [`sw:ignore-error`](#sw-ignore-error--range), [`sw:conditional-format`](#sw-conditional-format--range), [`sw:validation`](#sw-validation--range) |
 | `required` | [`sw:prop`](#sw-prop--required) |
 | `row-height` | [`sw:details`](#sw-details--row-height) |
 | `rows` | [`sw:spacer`](#sw-spacer--rows) |
 | `rowspan` | [`th`](#th--rowspan), [`td`](#td--rowspan) |
+| `selectLockedCells` | [`sw:sheet`](#sw-sheet--selectlockedcells) |
 | `show-grid-lines` | [`sw:sheet`](#sw-sheet--show-grid-lines) |
 | `span` | [`sw:text`](#sw-text--span) |
 | `sw:each` | [`tr`](#tr--sw-each) |
@@ -232,6 +240,8 @@ Inherit eligible properties first. Match rules by ID count, then class count, th
 
 Use /* comments */ and semicolon-delimited declarations. No variables, imports, pseudo-classes, child combinators, attribute selectors, !important or XML style strings. Colors accept #RRGGBB, rgb(0, 128, 255) and opaque CSS names such as navy.
 
+Use a standalone class for [conditional formatting](#sw-conditional-format). Its selector has no parent. Only `background-color` and `color` are supported.
+
 <a id="scss"></a>
 
 ## SCSS properties
@@ -306,7 +316,7 @@ Create a worksheet. Blocks write from top to bottom in declaration order. Valida
 
 **Parent** [`sw:workbook`](#sw-workbook)
 
-**Children** [`sw:text`](#sw-text), [`sw:spacer`](#sw-spacer), [`table`](#table), [`sw:details`](#sw-details), [`sw:horizontal`](#sw-horizontal), [`sw:slot`](#sw-slot), [`ui:*`](#ui-custom), [`sw:dropdown`](#sw-dropdown), [`sw:ignore-error`](#sw-ignore-error)
+**Children** [`sw:text`](#sw-text), [`sw:spacer`](#sw-spacer), [`table`](#table), [`sw:details`](#sw-details), [`sw:horizontal`](#sw-horizontal), [`sw:slot`](#sw-slot), [`ui:*`](#ui-custom), [`sw:conditional-format`](#sw-conditional-format), [`sw:validation`](#sw-validation), [`sw:dropdown`](#sw-dropdown), [`sw:ignore-error`](#sw-ignore-error)
 
 | Attribute | Presence | Example value | Rules |
 | --- | --- | --- | --- |
@@ -322,6 +332,7 @@ Create a worksheet. Blocks write from top to bottom in declaration order. Valida
 | <a id="sw-sheet--show-grid-lines"></a>`show-grid-lines` | Optional | `false` | Boolean, visible by default. Independent of borders. |
 | <a id="sw-sheet--protect"></a>`protect` | Optional | `true` | Boolean, off by default. Protect the sheet without a password. Excludes protect-with. |
 | <a id="sw-sheet--protect-with"></a>`protect-with` | Optional | `editKey` | Root binding name for a string password. Excludes protect. File encryption is separate. |
+| <a id="sw-sheet--selectlockedcells"></a>`selectLockedCells` | Optional | `false` | Default true. False requires protect or protect-with and skips locked cells. Unlock input cells with `-excel-locked: false`. |
 | <a id="sw-sheet--auto-filter"></a>`auto-filter` | Optional | `A3:D90` | true covers written rows. An A1 rectangle includes its header. Omit to disable. Excludes filter-header. |
 | <a id="sw-sheet--filter-header"></a>`filter-header` | Optional | `3` | One-based header row, through the final written row. Excludes auto-filter. |
 | <a id="sw-sheet--freeze-rows"></a>`freeze-rows` | Optional | `2` | Freeze the first 1–1,048,575 rows. Omit for none. |
@@ -814,6 +825,60 @@ Use exactly one destination. Use native for a rich label. Supported targets incl
 
 [↑ Tags](#tags) · [Attributes](#attributes) · [SCSS](#scss) · [中文](Template-Reference.zh-CN.md#a)
 
+<a id="sw-conditional-format"></a>
+
+## `<sw:conditional-format>`
+
+Apply differential colors in declaration order. Earlier rules have higher priority. The underlying style and locking state stay unchanged.
+
+**Parent** [`sw:sheet`](#sw-sheet)
+
+**Children** None
+
+| Attribute | Presence | Example value | Rules |
+| --- | --- | --- | --- |
+| <a id="sw-conditional-format--range"></a>`range` | Required | `C2:D4` | One local A1 cell or rectangle, without dollar signs. |
+| <a id="sw-conditional-format--formula"></a>`formula` | Required | `$B2="No"` | Trusted Excel formula relative to the top left. `$B2` follows each row. Optional leading `=`. Use the XLSB subset for both formats. |
+| <a id="sw-conditional-format--class"></a>`class` | Required | `disabled` | Standalone SCSS class with only background-color and/or color. |
+
+```xml
+<sw:dropdown range="B2:B4" options="choices"/>
+<sw:dropdown range="C2:C4" options="owners" enabledWhen='$B2="Yes"'/>
+<sw:validation range="D2:D4" formula='$B2="Yes"' errorTitle="Notes disabled"
+               errorMessage="Set Required? to Yes before entering notes."/>
+<sw:conditional-format range="C2:D4" formula='$B2="No"' class="disabled"/>
+```
+
+```scss
+.disabled { background-color: #E7E6E6; color: #777777; }
+```
+
+[↑ Tags](#tags) · [Attributes](#attributes) · [SCSS](#scss) · [中文](Template-Reference.zh-CN.md#sw-conditional-format)
+
+<a id="sw-validation"></a>
+
+## `<sw:validation>`
+
+Excel shows a Stop alert when direct entry fails the formula. Keep validation targets disjoint, including dropdowns. Recheck pasted or existing values in the application.
+
+**Parent** [`sw:sheet`](#sw-sheet)
+
+**Children** None
+
+| Attribute | Presence | Example value | Rules |
+| --- | --- | --- | --- |
+| <a id="sw-validation--range"></a>`range` | Required | `D2:D4` | One local A1 cell or rectangle, without dollar signs. |
+| <a id="sw-validation--formula"></a>`formula` | Required | `$B2="Yes"` | Trusted Excel formula relative to the top left. `$B2` follows each row. Optional leading `=`. Use the XLSB subset for both formats. |
+| <a id="sw-validation--allowblank"></a>`allowBlank` | Optional | `false` | Excel Ignore blank flag, default false. |
+| <a id="sw-validation--errortitle"></a>`errorTitle` | Optional | `Notes disabled` | Up to 32 UTF-16 units. Requires errorMessage. |
+| <a id="sw-validation--errormessage"></a>`errorMessage` | Optional | `Select Yes first` | 1–225 UTF-16 units. Omit both fields for the default alert. |
+
+```xml
+<sw:validation range="D2:D4" formula='$B2="Yes"' errorMessage="Select Yes first"/>
+```
+
+[↑ Tags](#tags) · [Attributes](#attributes) · [SCSS](#scss) · [中文](Template-Reference.zh-CN.md#sw-validation)
+
 <a id="sw-dropdown"></a>
 
 ## `<sw:dropdown>`
@@ -830,10 +895,13 @@ Apply list validation to a fixed rectangle without writing data. For a variable 
 | --- | --- | --- | --- |
 | <a id="sw-dropdown--range"></a>`range` | Required | `B2:B100` | A1 cell or ordered rectangle on this sheet. Use neither dollar signs nor sheet prefixes. |
 | <a id="sw-dropdown--options"></a>`options` | Required | `statuses` | Expression returning a Dropdown, String[] or Iterable of nonempty strings. Use 1–32,767 list items. |
+| <a id="sw-dropdown--enabledwhen"></a>`enabledWhen` | Optional | `$B2="Yes"` | Trusted Excel formula anchored at the first cell. False selects a blank source on the veryHidden helper. Disables Ignore blank. Omitting it keeps the bound list settings. |
 
 ```xml
-<sw:dropdown range="C2:C100" options="statuses"/>
+<sw:dropdown range="C2:C100" options="owners" enabledWhen='$B2="Yes"'/>
 ```
+
+The arrow may remain visible. Existing values survive. LibreOffice may drop dependent lists when saving back to XLSX.
 
 [↑ Tags](#tags) · [Attributes](#attributes) · [SCSS](#scss) · [中文](Template-Reference.zh-CN.md#sw-dropdown)
 

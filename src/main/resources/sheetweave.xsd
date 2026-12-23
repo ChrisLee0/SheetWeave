@@ -137,10 +137,27 @@
   <xs:complexType name="Sheet">
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:group ref="sw:Block"/>
+      <xs:element name="conditional-format" form="qualified">
+        <xs:complexType>
+          <xs:attribute name="range" type="sw:Range" use="required"/>
+          <xs:attribute name="formula" type="xs:string" use="required"/>
+          <xs:attribute name="class" type="xs:string" use="required"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="validation" form="qualified">
+        <xs:complexType>
+          <xs:attribute name="range" type="sw:Range" use="required"/>
+          <xs:attribute name="formula" type="xs:string" use="required"/>
+          <xs:attribute name="allowBlank" type="xs:boolean"/>
+          <xs:attribute name="errorTitle" type="xs:string"/>
+          <xs:attribute name="errorMessage" type="xs:string"/>
+        </xs:complexType>
+      </xs:element>
       <xs:element name="dropdown" form="qualified">
         <xs:annotation><xs:documentation>为矩形范围添加列表验证。options 绑定 Dropdown 或字符串列表。</xs:documentation></xs:annotation>
         <xs:complexType>
           <xs:attribute name="range" type="sw:Range" use="required"/>
+          <xs:attribute name="enabledWhen" type="xs:string"/>
           <xs:attribute name="options" type="sw:Expression" use="required"/>
         </xs:complexType>
       </xs:element>
@@ -191,6 +208,7 @@
       <xs:annotation><xs:documentation>原始 OOXML 宽度，大于 0 且不超过 255。保留旧版布局。</xs:documentation></xs:annotation>
     </xs:attribute>
     <xs:attribute name="show-grid-lines" type="xs:boolean"/>
+    <xs:attribute name="selectLockedCells" type="xs:boolean"/>
     <xs:attribute name="protect" type="xs:boolean"/>
     <xs:attribute name="protect-with" type="xs:NCName">
       <xs:annotation><xs:documentation>Name of a bound sheet password. Never put the password in the template.</xs:documentation></xs:annotation>

@@ -23,7 +23,14 @@ Replace `SalesReport` with the class for your use case. All output goes under `t
 | Combine XML and Java | [HybridReport](HybridReport.java) | [Cover](hybrid/Summary.sw.xml) followed by 2, 2 and 1 detail rows on separate sheets |
 | Stream a large cursor | [StreamingReport](StreamingReport.java) | `large.xlsx` or `large.xlsb` repeats the header on each page and appends a count |
 | Validate user input | [DropdownReport](DropdownReport.java) | Opens on Entry. Warehouses is hidden. The generated status list is veryHidden. Orders allows edits to status cells |
+| Link inputs by row | [RulesReport](RulesReport.java) | [XML rules](rules/Report.sw.xml) and [SCSS](rules/Report.scss) produce `rules.xlsx` and `rules.xlsb` |
 | Encrypt and protect a workbook | [ProtectedReport](ProtectedReport.java) | Set distinct disposable `SHEETWEAVE_OPEN` and `SHEETWEAVE_EDIT` environment variables. Open the file, filter Warehouse, then unlock a cell |
+
+## Try the linked fields
+
+Run `java RulesReport`. Open either output in Excel. Row 3 starts with No. C3 and D3 are gray, the owner list has no names and typing notes triggers a Stop alert. Change B3 to Yes, select an owner and enter notes. Switch back to No. The existing values remain, and rows 2 and 4 stay independent.
+
+The header and task column are locked and cannot be selected. The input cells remain selectable even when gray. See [linked fields](../README.md#rules) for Java calls and client limitations.
 
 ## Edit a template without restarting
 

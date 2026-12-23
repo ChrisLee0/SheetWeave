@@ -70,7 +70,13 @@ final class XlsbStyles {
         out.count(0x26b,1); // BrtBeginStyles
         out.record(0x30,body.u32(0).u16(1).u8(0).u8(255).string("Normal"));
         out.empty(0x26c);
-        out.count(0x1f9,0); // BrtBeginDXFs
+        out.count(0x1f9,styles.differentials.size()); // BrtBeginDXFs
+        for (List<String> colors:styles.differentials.keySet()) {
+            body.u16(0x8000).u16(0).u16(colors.contains(null) ? 1 : 2);
+            if (colors.get(0)!=null) color(body.u16(2).u16(12),colors.get(0));
+            if (colors.get(1)!=null) color(body.u16(5).u16(12),colors.get(1));
+            out.record(0x1fb,body); // BrtDXF
+        }
         out.empty(0x1fa);
         out.record(0x1fc,body.u32(0).string("TableStyleMedium2").string("PivotStyleLight16"));
         out.empty(0x1fd);

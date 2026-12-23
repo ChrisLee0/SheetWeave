@@ -9,6 +9,38 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 /** Shared normalization before format-specific serialization. */
 abstract class SheetData implements AutoCloseable {
     final Map<Dropdown,DropdownLists.Rule> dropdowns=new LinkedHashMap<>();
+    final List<DropdownLists.Rule> lists=new ArrayList<>();
+    final List<Validation> validations=new ArrayList<>();
+    final List<ConditionalFormat> formats=new ArrayList<>();
+    boolean selectLocked=true;
+
+    int validationCount() { return lists.size()+validations.size(); }
+
+    void prepareRules() {
+        check(selectLocked || protectedSheet,"Disabling locked cell selection requires sheet protection");
+        for (ConditionalFormat format:formats) format.register(styles);
+        for (Validation v:validations) check(v.expression!=null,"Missing validation formula");
+        if (validationCount()>1) checkValidationRanges();
+    }
+
+    // Sweep rectangles by row. Active intervals are disjoint, so only one predecessor can conflict.
+    private void checkValidationRanges() {
+        List<Range> ranges=new ArrayList<>();
+        for (Validation v:validations) ranges.add(v.range);
+        for (DropdownLists.Rule rule:lists) ranges.addAll(rule.ranges);
+        ranges.sort(Comparator.comparingInt(r -> r.top));
+        TreeMap<Integer,Range> active=new TreeMap<>();
+        PriorityQueue<Range> ends=new PriorityQueue<>(Comparator.comparingInt(r -> r.bottom));
+        for (Range r:ranges) {
+            while (!ends.isEmpty() && ends.peek().bottom<r.top) active.remove(ends.remove().left);
+            Map.Entry<Integer,Range> prior=active.floorEntry(r.right);
+            if (prior!=null && prior.getValue().right>=r.left)
+                throw new SheetWeaveException("Overlapping validation ranges: "+prior.getValue().address+" and "+r.address);
+            active.put(r.left,r);
+            ends.add(r);
+        }
+    }
+
     Range declared, filter;
     boolean filterEnabled, protectedSheet;
     int header = -1;

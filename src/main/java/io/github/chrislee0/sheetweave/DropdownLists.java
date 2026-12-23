@@ -30,6 +30,7 @@ final class DropdownLists {
     static final class Rule {
         final Dropdown dropdown;
         final Name name;
+        Name blank;
         final List<Range> ranges=new ArrayList<>();
         Rule(Dropdown d, Name name) { this.dropdown=d; this.name=name; }
 
@@ -50,11 +51,18 @@ final class DropdownLists {
     }
 
     final Map<Dropdown.Source,Name> names=new LinkedHashMap<>();
+    private static final Dropdown.Source BLANK=new Dropdown.Source();
     private int nextRow, column;
 
     Rule register(Dropdown d, boolean binary) {
         if (!binary && !d.shared && d.source.inline!=null) return new Rule(d,null);
-        Name name=names.computeIfAbsent(d.source, source -> {
+        Rule rule=new Rule(d,registerName(d.source));
+        if (d.condition!=null) rule.blank=registerName(BLANK);
+        return rule;
+    }
+
+    private Name registerName(Dropdown.Source key) {
+        return names.computeIfAbsent(key, source -> {
             Range range;
             if (source.items==null) range=Range.parse(source.address);
             else {
@@ -66,7 +74,6 @@ final class DropdownLists {
             }
             return new Name(names.size()+1,range);
         });
-        return new Rule(d,name);
     }
 
     void finish(WorkbookWriter book) {

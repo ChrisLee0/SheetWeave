@@ -85,6 +85,8 @@ public void export(Iterable<?> rows, java.nio.file.Path output) throws java.io.I
 | [`sw:when`](#sw-when) | `test` | 第一个满足条件的分支输出混合文本 |
 | [`sw:otherwise`](#sw-otherwise) | — | 提供兜底文本 |
 | [`a`](#a) | — | 必须且只能指定一种地址 |
+| [`sw:conditional-format`](#sw-conditional-format) | `range`, `formula`, `class` | 公式成立时改变颜色 |
+| [`sw:validation`](#sw-validation) | `range`, `formula` | 拒绝不符合条件的手动输入 |
 | [`sw:dropdown`](#sw-dropdown) | `range`, `options` | 为固定区域添加列表验证，不写数据 |
 | [`sw:ignore-error`](#sw-ignore-error) | — | 隐藏 Excel 检查提示 |
 | [`sw:component`](#sw-component) | — | 独立注册的布局根元素 |
@@ -104,21 +106,26 @@ public void export(Iterable<?> rows, java.nio.file.Path output) throws java.io.I
 | --- | --- |
 | `active` | [`sw:sheet`](#sw-sheet--active) |
 | `align` | [`sw:column`](#sw-column--align) |
+| `allowBlank` | [`sw:validation`](#sw-validation--allowblank) |
 | `auto-filter` | [`sw:sheet`](#sw-sheet--auto-filter) |
 | `backgroundColor` | [`th`](#th--backgroundcolor), [`td`](#td--backgroundcolor) |
 | `bold` | [`th`](#th--bold), [`td`](#td--bold) |
-| `class` | [`sw:workbook`](#sw-workbook--class), [`sw:sheet`](#sw-sheet--class), [`sw:text`](#sw-text--class), [`sw:spacer`](#sw-spacer--class), [`table`](#table--class), [`thead`](#thead--class), [`tbody`](#tbody--class), [`tfoot`](#tfoot--class), [`tr`](#tr--class), [`th`](#th--class), [`td`](#td--class), [`sw:details`](#sw-details--class), [`sw:column`](#sw-column--class), [`span`](#span--class), [`sw:out`](#sw-out--class), [`sw:choose`](#sw-choose--class), [`sw:when`](#sw-when--class), [`sw:otherwise`](#sw-otherwise--class), [`a`](#a--class) |
+| `class` | [`sw:workbook`](#sw-workbook--class), [`sw:sheet`](#sw-sheet--class), [`sw:text`](#sw-text--class), [`sw:spacer`](#sw-spacer--class), [`table`](#table--class), [`thead`](#thead--class), [`tbody`](#tbody--class), [`tfoot`](#tfoot--class), [`tr`](#tr--class), [`th`](#th--class), [`td`](#td--class), [`sw:details`](#sw-details--class), [`sw:column`](#sw-column--class), [`span`](#span--class), [`sw:out`](#sw-out--class), [`sw:choose`](#sw-choose--class), [`sw:when`](#sw-when--class), [`sw:otherwise`](#sw-otherwise--class), [`a`](#a--class), [`sw:conditional-format`](#sw-conditional-format--class) |
 | `colspan` | [`th`](#th--colspan), [`td`](#td--colspan) |
 | `columns` | [`sw:lane`](#sw-lane--columns) |
 | `data` | [`sw:details`](#sw-details--data), [`ui:*`](#ui-custom--data) |
 | `default` | [`sw:prop`](#sw-prop--default) |
 | `dropdown` | [`sw:column`](#sw-column--dropdown) |
+| `enabledWhen` | [`sw:dropdown`](#sw-dropdown--enabledwhen) |
+| `errorMessage` | [`sw:validation`](#sw-validation--errormessage) |
+| `errorTitle` | [`sw:validation`](#sw-validation--errortitle) |
 | `even-background` | [`table`](#table--even-background), [`sw:details`](#sw-details--even-background) |
 | `even-color` | [`table`](#table--even-color), [`sw:details`](#sw-details--even-color) |
 | `field` | [`sw:column`](#sw-column--field) |
 | `filter-header` | [`sw:sheet`](#sw-sheet--filter-header) |
 | `fontSize` | [`th`](#th--fontsize), [`td`](#td--fontsize) |
 | `format` | [`sw:text`](#sw-text--format), [`th`](#th--format), [`td`](#td--format), [`sw:column`](#sw-column--format) |
+| `formula` | [`sw:conditional-format`](#sw-conditional-format--formula), [`sw:validation`](#sw-validation--formula) |
 | `freeze-cols` | [`sw:sheet`](#sw-sheet--freeze-cols) |
 | `freeze-rows` | [`sw:sheet`](#sw-sheet--freeze-rows) |
 | `gap` | [`sw:horizontal`](#sw-horizontal--gap) |
@@ -138,11 +145,12 @@ public void export(Iterable<?> rows, java.nio.file.Path output) throws java.io.I
 | `prop-name` | [`ui:*`](#ui-custom--prop-name) |
 | `protect` | [`sw:sheet`](#sw-sheet--protect) |
 | `protect-with` | [`sw:sheet`](#sw-sheet--protect-with) |
-| `range` | [`sw:dropdown`](#sw-dropdown--range), [`sw:ignore-error`](#sw-ignore-error--range) |
+| `range` | [`sw:dropdown`](#sw-dropdown--range), [`sw:ignore-error`](#sw-ignore-error--range), [`sw:conditional-format`](#sw-conditional-format--range), [`sw:validation`](#sw-validation--range) |
 | `required` | [`sw:prop`](#sw-prop--required) |
 | `row-height` | [`sw:details`](#sw-details--row-height) |
 | `rows` | [`sw:spacer`](#sw-spacer--rows) |
 | `rowspan` | [`th`](#th--rowspan), [`td`](#td--rowspan) |
+| `selectLockedCells` | [`sw:sheet`](#sw-sheet--selectlockedcells) |
 | `show-grid-lines` | [`sw:sheet`](#sw-sheet--show-grid-lines) |
 | `span` | [`sw:text`](#sw-text--span) |
 | `sw:each` | [`tr`](#tr--sw-each) |
@@ -232,6 +240,8 @@ byte[] bytes = plan.render("note", "Reviewed").build();
 
 使用 /* 注释 */ 和分号分隔声明。不支持变量、导入、伪类、子组合器、属性选择器、!important 或 XML style 字符串。颜色支持 #RRGGBB、rgb(0, 128, 255) 和 navy 等不透明 CSS 颜色名。
 
+[条件格式](#sw-conditional-format) 使用独立的类，匹配时没有父节点。只支持 `background-color` 和 `color`。
+
 <a id="scss"></a>
 
 ## SCSS 属性表
@@ -306,7 +316,7 @@ byte[] bytes = plan.render("note", "Reviewed").build();
 
 **父级** [`sw:workbook`](#sw-workbook)
 
-**子级** [`sw:text`](#sw-text), [`sw:spacer`](#sw-spacer), [`table`](#table), [`sw:details`](#sw-details), [`sw:horizontal`](#sw-horizontal), [`sw:slot`](#sw-slot), [`ui:*`](#ui-custom), [`sw:dropdown`](#sw-dropdown), [`sw:ignore-error`](#sw-ignore-error)
+**子级** [`sw:text`](#sw-text), [`sw:spacer`](#sw-spacer), [`table`](#table), [`sw:details`](#sw-details), [`sw:horizontal`](#sw-horizontal), [`sw:slot`](#sw-slot), [`ui:*`](#ui-custom), [`sw:conditional-format`](#sw-conditional-format), [`sw:validation`](#sw-validation), [`sw:dropdown`](#sw-dropdown), [`sw:ignore-error`](#sw-ignore-error)
 
 | 属性 | 要求 | 示例值 | 规则 |
 | --- | --- | --- | --- |
@@ -322,6 +332,7 @@ byte[] bytes = plan.render("note", "Reviewed").build();
 | <a id="sw-sheet--show-grid-lines"></a>`show-grid-lines` | 可选 | `false` | 布尔值，默认显示。和单元格边框独立。 |
 | <a id="sw-sheet--protect"></a>`protect` | 可选 | `true` | 布尔值，默认关闭。开启无密码工作表保护，与 protect-with 互斥。 |
 | <a id="sw-sheet--protect-with"></a>`protect-with` | 可选 | `editKey` | 绑定字符串密码的根变量名，与 protect 互斥。文件加密需另行设置。 |
+| <a id="sw-sheet--selectlockedcells"></a>`selectLockedCells` | 可选 | `false` | 默认 true。false 需开启 protect 或 protect-with，跳过静态锁定格。用 `-excel-locked: false` 解锁输入格。 |
 | <a id="sw-sheet--auto-filter"></a>`auto-filter` | 可选 | `A3:D90` | true 覆盖已写区域，也可填包含表头的矩形。省略关闭。与 filter-header 互斥。 |
 | <a id="sw-sheet--filter-header"></a>`filter-header` | 可选 | `3` | 从 1 开始的表头行号，筛选到最后一行。与 auto-filter 互斥。 |
 | <a id="sw-sheet--freeze-rows"></a>`freeze-rows` | 可选 | `2` | 冻结顶部 1–1,048,575 行，省略不冻结。 |
@@ -814,6 +825,60 @@ XSD 接受 id 和 class，但该节点没有独立的样式解析。需要控制
 
 [↑ 标签](#tags) · [属性](#attributes) · [SCSS](#scss) · [English](Template-Reference.md#a)
 
+<a id="sw-conditional-format"></a>
+
+## `<sw:conditional-format>`
+
+按声明顺序应用差异颜色，先声明的规则优先。原样式与锁定状态不变。
+
+**父级** [`sw:sheet`](#sw-sheet)
+
+**子级** 无
+
+| 属性 | 要求 | 示例值 | 规则 |
+| --- | --- | --- | --- |
+| <a id="sw-conditional-format--range"></a>`range` | 必填 | `C2:D4` | 当前表的单格或矩形 A1 范围，不加美元符号。 |
+| <a id="sw-conditional-format--formula"></a>`formula` | 必填 | `$B2="No"` | 可信 Excel 公式，以左上角为基准。`$B2` 随行变化，开头 `=` 可省略。兼顾两种格式时使用 XLSB 子集。 |
+| <a id="sw-conditional-format--class"></a>`class` | 必填 | `disabled` | 独立 SCSS 类，只允许 background-color 和 color，至少一项。 |
+
+```xml
+<sw:dropdown range="B2:B4" options="choices"/>
+<sw:dropdown range="C2:C4" options="owners" enabledWhen='$B2="Yes"'/>
+<sw:validation range="D2:D4" formula='$B2="Yes"' errorTitle="Notes disabled"
+               errorMessage="Set Required? to Yes before entering notes."/>
+<sw:conditional-format range="C2:D4" formula='$B2="No"' class="disabled"/>
+```
+
+```scss
+.disabled { background-color: #E7E6E6; color: #777777; }
+```
+
+[↑ 标签](#tags) · [属性](#attributes) · [SCSS](#scss) · [English](Template-Reference.md#sw-conditional-format)
+
+<a id="sw-validation"></a>
+
+## `<sw:validation>`
+
+直接输入不符合公式时显示停止提示。验证区域不能重叠，包括下拉框。粘贴和已有数据需在应用端复核。
+
+**父级** [`sw:sheet`](#sw-sheet)
+
+**子级** 无
+
+| 属性 | 要求 | 示例值 | 规则 |
+| --- | --- | --- | --- |
+| <a id="sw-validation--range"></a>`range` | 必填 | `D2:D4` | 当前表的单格或矩形 A1 范围，不加美元符号。 |
+| <a id="sw-validation--formula"></a>`formula` | 必填 | `$B2="Yes"` | 可信 Excel 公式，以左上角为基准。`$B2` 随行变化，开头 `=` 可省略。兼顾两种格式时使用 XLSB 子集。 |
+| <a id="sw-validation--allowblank"></a>`allowBlank` | 可选 | `false` | Excel 忽略空值，默认 false。 |
+| <a id="sw-validation--errortitle"></a>`errorTitle` | 可选 | `Notes disabled` | 最长 32 个 UTF-16 代码单元，需同时提供 errorMessage。 |
+| <a id="sw-validation--errormessage"></a>`errorMessage` | 可选 | `Select Yes first` | 1–225 个 UTF-16 代码单元。两项均省略时使用默认提示。 |
+
+```xml
+<sw:validation range="D2:D4" formula='$B2="Yes"' errorMessage="Select Yes first"/>
+```
+
+[↑ 标签](#tags) · [属性](#attributes) · [SCSS](#scss) · [English](Template-Reference.md#sw-validation)
+
 <a id="sw-dropdown"></a>
 
 ## `<sw:dropdown>`
@@ -830,10 +895,13 @@ XSD 接受 id 和 class，但该节点没有独立的样式解析。需要控制
 | --- | --- | --- | --- |
 | <a id="sw-dropdown--range"></a>`range` | 必填 | `B2:B100` | 本表 A1 单格或从左上到右下的矩形，不加美元符号或工作表前缀。 |
 | <a id="sw-dropdown--options"></a>`options` | 必填 | `statuses` | 返回 Dropdown、String[] 或非空字符串 Iterable 的表达式。列表项 1–32,767 个。 |
+| <a id="sw-dropdown--enabledwhen"></a>`enabledWhen` | 可选 | `$B2="Yes"` | 以首格为基准的可信 Excel 公式。为假时引用 veryHidden 辅助表中的空白格，设置后关闭忽略空值。省略时沿用绑定配置。 |
 
 ```xml
-<sw:dropdown range="C2:C100" options="statuses"/>
+<sw:dropdown range="C2:C100" options="owners" enabledWhen='$B2="Yes"'/>
 ```
+
+箭头可能仍可见，已有值保留。LibreOffice 另存为 XLSX 时可能丢失联动下拉。
 
 [↑ 标签](#tags) · [属性](#attributes) · [SCSS](#scss) · [English](Template-Reference.md#sw-dropdown)
 

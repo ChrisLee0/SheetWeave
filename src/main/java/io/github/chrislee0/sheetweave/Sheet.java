@@ -105,15 +105,41 @@ public final class Sheet {
         return this;
     }
 
+    /** Controls selection of statically locked cells on a protected sheet. */
+    public Sheet selectLockedCells(boolean allowed) {
+        ensureOpen();
+        data.selectLocked=allowed;
+        return this;
+    }
+
+    public ConditionalFormat conditionalFormat(String range) {
+        ensureOpen();
+        ConditionalFormat rule=new ConditionalFormat(Range.parse(range));
+        data.formats.add(rule);
+        return rule;
+    }
+
+    public Validation validation(String range) {
+        ensureOpen();
+        check(data.validationCount()<65534,"Too many validation rules");
+        Validation rule=new Validation(Range.parse(range));
+        data.validations.add(rule);
+        return rule;
+    }
+
     /** Apply validation to a rectangle without creating any cells. */
     public Sheet dropdown(String range, Dropdown dropdown) {
         ensureOpen();
         Range parsed=Range.parse(range);
         Objects.requireNonNull(dropdown);
-        DropdownLists.Rule rule=data.dropdowns.computeIfAbsent(dropdown,d -> {
-            check(data.dropdowns.size()<65534,"Too many validation rules");
-            return book.lists.register(d,book.format()==ExcelFormat.XLSB);
-        });
+        // Only unconditional lists can coalesce without changing the formula origin.
+        DropdownLists.Rule rule=data.dropdowns.get(dropdown);
+        if (rule==null) {
+            check(data.validationCount()<65534,"Too many validation rules");
+            rule=book.lists.register(dropdown,book.format()==ExcelFormat.XLSB);
+            data.lists.add(rule);
+            if (dropdown.condition==null) data.dropdowns.put(dropdown,rule);
+        }
         rule.add(parsed);
         return this;
     }
@@ -387,6 +413,7 @@ public final class Sheet {
             else flushRow();
             while (!frames.isEmpty()) { index++; flushRow(); }
             sink.validateRange();
+            sink.prepareRules();
             sink.finish(mergeCount, ignored);
             book.writeHyperlinks(sink.links);
         }

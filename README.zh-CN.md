@@ -33,6 +33,7 @@ Details.<Order>create()
 |---|---|
 | 公式、公式链接与原生对象链接 | [公式与链接](#links) |
 | 整列下拉框、选项复用与错误消息 | [下拉框](#dropdowns) |
+| 按行灰显、限制输入和联动下拉 | [字段联动](#rules) |
 | 打开密码、工作表锁定与筛选 | [保护与筛选](#protection) |
 | 一次声明表头与字段、隔行配色 | [明细表](#details) |
 | 纵向组合、横向协同、组件参数与插槽 | [组件](#components) |
@@ -802,10 +803,47 @@ sheet.protect().blocks(columns.rows(orders));
 ```
 
 - XML 通过 `.bind("statuses", status).bind("orders", orders)` 绑定。也可以传字符串数组或字符串 Iterable。优先复用不可变 Dropdown，避免反复复制选项或重复消费一次性数据源。
-- 同一工作表内相同规则可合并多个范围。不同规则请使用互不重叠的区域。每条规则最多 1,024 个独立区域，每份选项最多 32,767 个非空字符串。默认允许空白，使用 `.allowBlank(false)` 关闭“忽略空值”。手动输入无效值时显示停止型错误，标题和正文分别限 32 和 225 个 UTF-16 代码单元。导出前的数据、导入和粘贴仍需业务校验。
+- 同一工作表内相同的无条件列表规则可合并多个范围。不同规则请使用互不重叠的区域。每条规则最多 1,024 个独立区域，每份选项最多 32,767 个非空字符串。默认允许空白，使用 `.allowBlank(false)` 关闭“忽略空值”。手动输入无效值时显示停止型错误，标题和正文分别限 32 和 225 个 UTF-16 代码单元。导出前的数据、导入和粘贴仍需业务校验。
 - XLSX 的简单短列表直接内联。含分隔符在内超过 255 字符，或选项含逗号、引号、分号、换行等情况时，自动使用命名区域。XLSB 和显式 `.shared()` 均用引用。相同内容、相同顺序的共享选项在工作簿内只保存一次，即使错误消息不同也可复用。关闭工作簿时按需追加一张 `veryHidden` 数据源表。隐藏不提供保密性。
-- 已有选项表时可用 `Dropdown.fromRange("Catalog", "A2:A20")`，引用已有的一行或一列，允许后写来源表，无需另外生成隐藏表。使用不带美元符号的 A1 坐标并排除表头。
+- 已有选项表时可用 `Dropdown.fromRange("Catalog", "A2:A20")`，引用已有的一行或一列，允许后写来源表。无条件引用无需额外的隐藏表。使用不带美元符号的 A1 坐标并排除表头。
 - 工作表保护与数据验证彼此独立。允许修改时使用 `Cell.of(value).unlocked()`、`Details.unlocked()` 或 SCSS 的 `-excel-locked: false`。解锁只作用于实际写出的单元格，整列验证不会自动解锁空白行。
+
+<a id="rules"></a>
+
+## 无宏字段联动
+
+运行 [RulesReport.java](examples/RulesReport.java) 生成 XLSX 和 XLSB。第 3 行默认选择 No，C3 和 D3 灰显，负责人下拉切到空白来源，手填备注触发停止提示。把 B3 改为 Yes，负责人列表恢复，允许输入备注。
+
+```java
+Dropdown owners = Dropdown.of("Alex", "Sam");
+sheet.dropdown("B2:B4", Dropdown.of("Yes", "No"));
+sheet.dropdown("C2:C4", owners.enabledWhen("$B2=\"Yes\""));
+sheet.validation("D2:D4").formula("$B2=\"Yes\"")
+    .error("Notes disabled", "Set Required? to Yes before entering notes.");
+sheet.conditionalFormat("C2:D4").when("$B2=\"No\"")
+    .background("#E7E6E6").color("#777777");
+```
+
+在 [XML 模板](examples/rules/Report.sw.xml) 中绑定 `choices` 和 `owners`，在 [样式表](examples/rules/Report.scss) 中单独定义灰显样式。
+
+```xml
+<sw:dropdown range="B2:B4" options="choices"/>
+<sw:dropdown range="C2:C4" options="owners" enabledWhen='$B2="Yes"'/>
+<sw:validation range="D2:D4" formula='$B2="Yes"' errorTitle="Notes disabled"
+               errorMessage="Set Required? to Yes before entering notes."/>
+<sw:conditional-format range="C2:D4" formula='$B2="No"' class="disabled"/>
+```
+
+```scss
+.disabled { background-color: #E7E6E6; color: #777777; }
+```
+
+使用可信的 Excel 公式，按范围左上角写引用。`$B2` 固定 B 列，行号随行变化。可省略开头的 `=`。函数用英文名和逗号，跨格式时使用 XLSB 支持的公式子集。范围覆盖到末行也只生成一条规则。
+
+- 条件格式只改变背景色和字体颜色，先声明的规则优先。自定义验证公式返回真才允许输入，`allowBlank` 默认关闭。
+- `enabledWhen` 返回新的不可变下拉配置，关闭“忽略空值”。Excel 用 `IF` 在命名区域和 `veryHidden` 辅助表中的空白单元格之间切换。列表验证和自定义验证的范围不能相互重叠，条件格式可以覆盖两者。
+- 静态保护用 `sheet.protect().selectLockedCells(false)` 或 `protect="true" selectLockedCells="false"`，输入格要显式解锁。改动 B 列不会动态锁定、隐藏箭头或清除旧值。粘贴和导入的数据需在应用端复核。
+- 本次测试中，LibreOffice 导入时保留了联动下拉，另存为 XLSX 时丢失。分发二次保存的文件前请在目标客户端验证。
 
 <a id="protection"></a>
 

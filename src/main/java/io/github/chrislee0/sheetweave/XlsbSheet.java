@@ -44,7 +44,7 @@ final class XlsbSheet extends SheetData {
     private Biff12 permissions(Biff12 body) {
         body.u32(1); // locked
         for (int i=0; i<10; i++) body.u32(0); // objects through delete rows
-        return body.u32(1).u32(0).u32(filter == null ? 0 : 1).u32(0).u32(1);
+        return body.u32(selectLocked ? 1 : 0).u32(0).u32(filter == null ? 0 : 1).u32(0).u32(1);
     }
 
     private Biff12 cellHeader(int type, int length, int col, int id) {
@@ -122,6 +122,23 @@ final class XlsbSheet extends SheetData {
         merges.header(0xb0,16).range(top,bottom,left,right);
     }
 
+    private static void parsed(Biff12 body,Biff12 tokens) {
+        check(tokens.size()<=16384,"Rule formula too long");
+        body.u32(tokens.size());
+        body.take(tokens);
+        body.u32(0);
+    }
+
+    private void validation(Biff12 body,String title,String message,Biff12 tokens) {
+        if (message==null) body.u32(-1).u32(-1);
+        else body.string(title).string(message);
+        body.u32(-1).u32(-1);
+        parsed(body,tokens);
+        body.u32(0).u32(0);
+        out.record(64,body);
+        if (out.size()>=32768) out.flush(book.zip);
+    }
+
     @Override void finish(int mergeCount, Map<String,Range> ignored) {
         if (destination!=book.zip) {
             begin(true);
@@ -149,20 +166,36 @@ final class XlsbSheet extends SheetData {
             merges.flush(book.zip);
             out.empty(0xb2);
         }
-        if (!dropdowns.isEmpty()) {
-            out.header(573,18).u16(0).u32(0).u32(0).u32(0).u32(dropdowns.size());
+        int priority=0;
+        for (ConditionalFormat f:formats) {
+            Range r=f.range;
+            out.header(0x1cd,28).u32(1).u32(0).u32(1).range(r.top,r.bottom,r.left,r.right);
+            Biff12 tokens=BinaryFormula.rule(f.expression,r);
+            Biff12 body=new Biff12().u32(2).u32(1).u32(f.id).u32(++priority)
+                .u32(0).u32(0).u32(0).u16(0).u32(tokens.size()).u32(0).u32(0).u32(-1);
+            parsed(body,tokens);
+            out.record(0x1cf,body);
+            out.empty(0x1d0);
+            out.empty(0x1ce);
+            if (out.size()>=32768) out.flush(book.zip);
+        }
+        if (validationCount()>0) {
+            out.header(573,18).u16(0).u32(0).u32(0).u32(0).u32(validationCount());
             Biff12 body=new Biff12();
-            for (DropdownLists.Rule rule:dropdowns.values()) {
+            for (DropdownLists.Rule rule:lists) {
                 Dropdown d=rule.dropdown;
                 body.u32(3 | (d.allowBlank ? 1<<8 : 0) | (1<<19)).u32(rule.ranges.size());
                 for (Range r:rule.ranges) body.range(r.top,r.bottom,r.left,r.right);
-                if (d.message==null) body.u32(-1).u32(-1);
-                else body.string(d.title).string(d.message);
-                body.u32(-1).u32(-1); // no input prompt
-                body.u32(5).u8(0x23).u32(rule.name.index).u32(0); // PtgName
-                body.u32(0).u32(0); // no second formula
-                out.record(64,body);
-                if (out.size()>=32768) out.flush(book.zip);
+                Biff12 tokens=d.condition==null ? new Biff12() : BinaryFormula.rule(d.condition,rule.ranges.get(0));
+                tokens.u8(0x23).u32(rule.name.index);
+                // PtgName and reference-class IF return a range, not its first value.
+                if (d.condition!=null) tokens.u8(0x23).u32(rule.blank.index).u8(0x22).u8(3).u16(1);
+                validation(body,d.title,d.message,tokens);
+            }
+            for (Validation v:validations) {
+                Range r=v.range;
+                body.u32(7 | (v.allowBlank ? 1<<8 : 0) | (1<<19)).u32(1).range(r.top,r.bottom,r.left,r.right);
+                validation(body,v.title,v.message,BinaryFormula.rule(v.expression,r));
             }
             out.empty(574);
         }

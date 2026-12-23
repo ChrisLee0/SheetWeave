@@ -7,6 +7,17 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 final class BinaryFormula {
     private final String text;
     private int pos;
+    private Range origin;
+
+    /** CF and DV expressions store relative coordinates as offsets from the target. */
+    static Biff12 rule(String expression,Range origin) {
+        BinaryFormula parser=new BinaryFormula(expression);
+        parser.origin=origin;
+        parser.expression(1,0);
+        parser.require(parser.peek()==0 && parser.tokens.size()<=16384);
+        return parser.tokens;
+    }
+
     private final Biff12 tokens=new Biff12();
 
     private BinaryFormula(String expression) { text=expression; }
@@ -128,14 +139,23 @@ final class BinaryFormula {
                 if (take(':')) {
                     int[] b=reference();
                     require(a[0]<=b[0] && (a[1]&16383)<=(b[1]&16383));
-                    tokens.u8(0x25).u32(a[0]).u32(b[0]).u16(a[1]).u16(b[1]);
-                } else tokens.u8(0x44).u32(a[0]).u16(a[1]);
+                    tokens.u8(origin==null ? 0x25 : 0x2d).u32(row(a)).u32(row(b)).u16(col(a)).u16(col(b));
+                } else tokens.u8(origin==null ? 0x44 : 0x4c).u32(row(a)).u16(col(a));
             }
         }
     }
 
     private static boolean digit(char c) { return c>='0' && c<='9'; }
     private void digits() { while (pos<text.length() && digit(text.charAt(pos))) pos++; }
+
+    private int row(int[] ref) {
+        return origin!=null && (ref[1]&0x8000)!=0 ? (ref[0]-origin.top)&0xfffff : ref[0];
+    }
+
+    private int col(int[] ref) {
+        if (origin==null || (ref[1]&0x4000)==0) return ref[1];
+        return (ref[1]&0xc000) | ((ref[1]-origin.left)&0x3fff);
+    }
 
     private int[] reference() {
         boolean absoluteCol=take('$');

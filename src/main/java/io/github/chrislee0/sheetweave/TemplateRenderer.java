@@ -45,6 +45,10 @@ final class TemplateRenderer {
             int header=integer(element,"filter-header",0);
             check(header<=TableLayout.MAX_ROWS && (header==0 || filter.isEmpty()), "Invalid filter header");
             if (!filter.isEmpty() && !"true".equals(filter)) Range.parse(filter);
+            String select=element.getAttribute("selectLockedCells").trim();
+            boolean disableSelection="false".equals(select) || "0".equals(select);
+            check(!disableSelection || !passwordKey.isEmpty() || "true".equals(protect) || "1".equals(protect),
+                "selectLockedCells=false requires protection");
             String grid=element.getAttribute("show-grid-lines").trim();
             double[] widths=ColumnWidths.read(element,"widths");
             int x=integer(element,"freeze-cols",0), y=integer(element,"freeze-rows",0);
@@ -58,6 +62,7 @@ final class TemplateRenderer {
                     check(password instanceof String, "Expected a string protection password binding");
                     sheet.protect((String)password);
                 } else if ("true".equals(protect) || "1".equals(protect)) sheet.protect();
+                if (disableSelection) sheet.selectLockedCells(false);
                 if (header>0) sheet.autoFilter(header);
                 else if ("true".equals(filter)) sheet.autoFilter();
                 else if (!filter.isEmpty()) sheet.autoFilter(filter);
@@ -169,12 +174,42 @@ final class TemplateRenderer {
                         lanes.add(blocks(children(child),parent,styles,declared));
                     }
                     return horizontal(lanes,widths,integer(e,"gap",0));
+                case "conditional-format": {
+                    String range=Range.parse(e.getAttribute("range")).address;
+                    String formula=new Formula(e.getAttribute("formula"),null).expression;
+                    Map<String,String> colors=styles.resolve(StyleNode.from(e,null));
+                    check(!e.getAttribute("class").trim().isEmpty() && !colors.isEmpty()
+                        && Arrays.asList("color","background-color").containsAll(colors.keySet()),
+                        "Conditional class must resolve to color and/or background-color only");
+                    colors.replaceAll((key,value) -> Colors.hex(value));
+                    return (scope,lane) -> {
+                        ConditionalFormat format=lane.sheet.conditionalFormat(range).when(formula);
+                        if (colors.containsKey("color")) format.color(colors.get("color"));
+                        if (colors.containsKey("background-color")) format.background(colors.get("background-color"));
+                        return EMPTY;
+                    };
+                }
+                case "validation": {
+                    String range=Range.parse(e.getAttribute("range")).address;
+                    String formula=new Formula(e.getAttribute("formula"),null).expression;
+                    String title=e.getAttribute("errorTitle"), message=e.getAttribute("errorMessage");
+                    if (e.hasAttribute("errorTitle") || e.hasAttribute("errorMessage")) Validation.validateError(title,message);
+                    String blank=e.getAttribute("allowBlank").trim();
+                    return (scope,lane) -> {
+                        Validation v=lane.sheet.validation(range).formula(formula)
+                            .allowBlank("1".equals(blank) || "true".equals(blank));
+                        if (!message.isEmpty()) v.error(title,message);
+                        return EMPTY;
+                    };
+                }
                 case "dropdown":
                     String target=e.getAttribute("range");
                     Range.parse(target);
+                    String condition=e.hasAttribute("enabledWhen") ? new Formula(e.getAttribute("enabledWhen"),null).expression : null;
                     Expressions.Value options=Expressions.value(e.getAttribute("options"));
                     return (scope,lane) -> {
-                        lane.sheet.dropdown(target,Dropdown.resolve(options.get(scope.values)));
+                        Dropdown list=Dropdown.resolve(options.get(scope.values));
+                        lane.sheet.dropdown(target,condition==null ? list : list.enabledWhen(condition));
                         return EMPTY;
                     };
                 case "ignore-error":

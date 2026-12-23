@@ -33,6 +33,7 @@ The path selects XLSX or XLSB. Each page has a frozen, filterable header and up 
 |---|---|
 | Write formulas, native and formula hyperlinks | [Formulas and links](#links) |
 | Reuse dropdowns and reject invalid input | [Dropdowns](#dropdowns) |
+| Gray out cells and restrict input by row | [Linked fields](#rules) |
 | Encrypt files, protect sheets and filter rows | [Protection](#protection) |
 | Define headers and fields together, alternate row colors | [Details](#details) |
 | Compose reports and stream side by side | [Components](#components) |
@@ -798,10 +799,47 @@ sheet.protect().blocks(columns.rows(orders));
 ```
 
 - Bind the XML example with `.bind("statuses", status).bind("orders", orders)`. A String array or Iterable of strings also works. Prefer a single immutable Dropdown to avoid rebuilding option lists, especially with single-use sources.
-- One rule can cover multiple ranges. Equal rules are grouped within a sheet. Use disjoint targets. Up to 1,024 separate ranges per rule and 32,767 nonempty strings per source are supported. Use `.allowBlank(false)` to turn off Excel's Ignore blank option. Invalid typed input triggers a Stop alert. Custom title and message lengths are limited to 32 and 225 UTF-16 units. Existing values, imports and pasted data need separate business validation.
+- One rule can cover multiple ranges. Equal unconditional rules are grouped within a sheet. Use disjoint targets. Up to 1,024 separate ranges per rule and 32,767 nonempty strings per source are supported. Use `.allowBlank(false)` to turn off Excel's Ignore blank option. Invalid typed input triggers a Stop alert. Custom title and message lengths are limited to 32 and 225 UTF-16 units. Existing values, imports and pasted data need separate business validation.
 - Short, simple XLSX lists are inline. Lists exceeding 255 characters including separators, or containing commas, quotes, semicolons or line breaks, use named ranges. XLSB and `.shared()` always use references. Equal shared options in the same order are stored once per workbook, even with different error messages. When needed, the writer appends one `veryHidden` sheet at close. A user-supplied `Dropdown.fromRange` keeps the source sheet’s visibility. Hiding does not provide confidentiality.
-- Already have a list? `Dropdown.fromRange("Catalog", "A2:A20")` references an existing row or column, even on a later sheet. No extra sheet is needed. Supply A1 coordinates without dollar signs and omit headers.
+- Already have a list? `Dropdown.fromRange("Catalog", "A2:A20")` references an existing row or column, even on a later sheet. An unconditional reference needs no extra sheet. Supply A1 coordinates without dollar signs and omit headers.
 - Validation does not unlock protected cells. Opt in using `Cell.of(value).unlocked()`, `Details.unlocked()` or SCSS `-excel-locked: false`. This only affects cells actually written. A whole-column rule alone does not make unused locked rows editable.
+
+<a id="rules"></a>
+
+## Linked fields without macros
+
+Run [RulesReport.java](examples/RulesReport.java) for both XLSX and XLSB. Row 3 starts with No in B3, so C3 and D3 are gray. The owner list switches to a blank source. Typing notes raises a Stop alert. Select Yes to restore the list and allow notes.
+
+```java
+Dropdown owners = Dropdown.of("Alex", "Sam");
+sheet.dropdown("B2:B4", Dropdown.of("Yes", "No"));
+sheet.dropdown("C2:C4", owners.enabledWhen("$B2=\"Yes\""));
+sheet.validation("D2:D4").formula("$B2=\"Yes\"")
+    .error("Notes disabled", "Set Required? to Yes before entering notes.");
+sheet.conditionalFormat("C2:D4").when("$B2=\"No\"")
+    .background("#E7E6E6").color("#777777");
+```
+
+Bind `choices` and `owners` in the [XML template](examples/rules/Report.sw.xml). Use a dedicated class in the [stylesheet](examples/rules/Report.scss).
+
+```xml
+<sw:dropdown range="B2:B4" options="choices"/>
+<sw:dropdown range="C2:C4" options="owners" enabledWhen='$B2="Yes"'/>
+<sw:validation range="D2:D4" formula='$B2="Yes"' errorTitle="Notes disabled"
+               errorMessage="Set Required? to Yes before entering notes."/>
+<sw:conditional-format range="C2:D4" formula='$B2="No"' class="disabled"/>
+```
+
+```scss
+.disabled { background-color: #E7E6E6; color: #777777; }
+```
+
+Write trusted Excel formulas relative to the upper left of the range. `$B2` fixes column B and follows each row. A leading `=` is optional. Use English function names, comma separators and the supported XLSB formula subset for portable output. Each range is one rule regardless of row count.
+
+- Conditional formatting changes only background and font colors. Earlier rules have higher priority. A custom validation formula must return true to allow entry. `allowBlank` defaults to false on custom rules.
+- `enabledWhen` returns an immutable list with Ignore blank off. Excel uses `IF` to choose a named range or a blank cell on the `veryHidden` helper sheet. Keep list and custom validations disjoint. Conditional formatting can overlap either.
+- For static protection use `sheet.protect().selectLockedCells(false)` or `protect="true" selectLockedCells="false"`. Unlock inputs explicitly. Changing B does not lock cells, hide the arrow or erase previous values. Check pasted and imported data in the application.
+- LibreOffice retained the dependent list on import but dropped it when re-saving as XLSX in our test. Test the target client before redistributing edited files.
 
 <a id="protection"></a>
 

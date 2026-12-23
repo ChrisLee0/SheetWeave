@@ -6,7 +6,7 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 /** Immutable list validation. Reuse one instance across ranges, sheets and workbooks. */
 public final class Dropdown {
     final Source source;
-    final String title, message;
+    final String title, message, condition;
     final boolean allowBlank, shared;
 
     static final class Source {
@@ -14,6 +14,13 @@ public final class Dropdown {
         final String sheet, address;
         final String inline;
         private final int hash;
+
+        // Reserved blank cell for the false branch of a dependent list.
+        Source() {
+            items=Collections.singletonList(null);
+            sheet=address=inline=null;
+            hash=items.hashCode();
+        }
 
         Source(Iterable<?> options) {
             List<String> copy=new ArrayList<>();
@@ -58,7 +65,8 @@ public final class Dropdown {
         }
     }
 
-    private Dropdown(Source source, String title, String message, boolean allowBlank, boolean shared) {
+    private Dropdown(Source source, String title, String message, boolean allowBlank, boolean shared, String condition) {
+        this.condition=condition;
         this.source=source;
         this.title=title;
         this.message=message;
@@ -67,33 +75,35 @@ public final class Dropdown {
     }
 
     public static Dropdown of(String... options) { return of(Arrays.asList(options)); }
-    public static Dropdown of(Iterable<String> options) { return new Dropdown(new Source(options),null,null,true,false); }
+    public static Dropdown of(Iterable<String> options) { return new Dropdown(new Source(options),null,null,true,false,null); }
     public static Dropdown fromRange(String sheet,String address) {
-        return new Dropdown(new Source(sheet,address),null,null,true,true);
+        return new Dropdown(new Source(sheet,address),null,null,true,true,null);
     }
-    public Dropdown shared() { return new Dropdown(source,title,message,allowBlank,true); }
-    public Dropdown allowBlank(boolean value) { return new Dropdown(source,title,message,value,shared); }
+    public Dropdown shared() { return new Dropdown(source,title,message,allowBlank,true,condition); }
+    public Dropdown allowBlank(boolean value) { return new Dropdown(source,title,message,value,shared,condition); }
+    /** Switch to an empty named range when false. Disables Excel's Ignore blank option. */
+    public Dropdown enabledWhen(String expression) {
+        return new Dropdown(source,title,message,false,true,new Formula(expression,null).expression);
+    }
+
     public Dropdown error(String title,String message) {
-        check(title!=null && title.length()<=32 && message!=null && !message.isEmpty() && message.length()<=225,
-            "Dropdown error title or message exceeds Excel limits or is missing");
-        CellXml.escape(title);
-        CellXml.escape(message);
-        return new Dropdown(source,title,message,allowBlank,shared);
+        Validation.validateError(title,message);
+        return new Dropdown(source,title,message,allowBlank,shared,condition);
     }
 
     static Dropdown resolve(Object value) {
         if (value instanceof Dropdown) return (Dropdown)value;
         if (value instanceof String[]) return of((String[])value);
         check(value instanceof Iterable,"Expected a Dropdown or list of strings");
-        return new Dropdown(new Source((Iterable<?>)value),null,null,true,false);
+        return new Dropdown(new Source((Iterable<?>)value),null,null,true,false,null);
     }
 
-    @Override public int hashCode() { return Objects.hash(source,title,message,allowBlank,shared); }
+    @Override public int hashCode() { return Objects.hash(source,title,message,allowBlank,shared,condition); }
     @Override public boolean equals(Object other) {
         if (this==other) return true;
         if (!(other instanceof Dropdown)) return false;
         Dropdown d=(Dropdown)other;
         return source.equals(d.source) && Objects.equals(title,d.title) && Objects.equals(message,d.message)
-            && allowBlank==d.allowBlank && shared==d.shared;
+            && Objects.equals(condition,d.condition) && allowBlank==d.allowBlank && shared==d.shared;
     }
 }

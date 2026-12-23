@@ -27,6 +27,7 @@ final class Styles {
     }
 
     private final Map<Map<String,String>,Integer> ids = new HashMap<>();
+    final Map<List<String>,Integer> differentials=new LinkedHashMap<>();
     final Map<Font,Integer> fonts = new LinkedHashMap<>();
     final Map<String,Integer> fills = new LinkedHashMap<>();
     final Map<String,Integer> formats = new LinkedHashMap<>();

@@ -62,6 +62,14 @@ The package follows [ECMA-376](https://ecma-international.org/publications-and-s
 
 Tab visibility is stored in workbook order. Worksheet views mark only an explicitly selected tab so a later choice cannot leave two sheets selected in a forward-only stream. The final workbook view uses the first visible tab as its fallback. Both indexes include preceding hidden sheets.
 
+## Conditional formatting and validation
+
+Sheet-level rules store one rectangle and a trusted formula, independent of the number of rows. The template compiler resolves a standalone conditional class into background and font colors. Each render allocates fresh rules. At sheet close, the workbook deduplicates color pairs into differential styles. Declaration order determines conditional formatting priority. Formatting never changes lock bits. Selection restrictions belong to sheet protection.
+
+Unconditional dropdowns can share one validation record. Dependent lists keep distinct origins and share workbook names for their source and one blank helper cell. The reference-returning IF selects between those names. Custom rules accept a true result. Both kinds use Stop alerts. Across rules, overlapping validation rectangles fail at sheet close. The sweep runs in O(n log n) time and O(n) space for n rectangles, without scanning cells. Keep validation targets disjoint when migrating older templates.
+
+XLSX stores formula text without a leading equals sign. XLSB uses relative row and column offsets from the top-left target for rule references, preserving absolute axes. Cell formulas retain their original encoding. Test both the binary records and interactive behavior in the target reader. Re-exporting via another spreadsheet application can discard a dependent list.
+
 ## Verification
 
 Run `mvn clean verify` and the [examples](../examples/README.md). Regression tests exercise one-pass sources, mixed Map and bean inputs, alias scoping, header placement, text escaping, data types, output modes and cleanup. For writer changes, compare the unzipped XML parts and inspect BIFF12 framing and payloads with the independent decoder in `WorkbookParts`. ZIP timestamps can differ between runs. Use a spreadsheet viewer for visual checks across platforms.

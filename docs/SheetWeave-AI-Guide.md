@@ -239,6 +239,41 @@ public final class DeliveryExport {
 
 默认使用短列表内联或由库选择引用。`shared()` 强制共享选项源，库按需写入 veryHidden 表。已有来源表的可见性由调用方决定。已有区域可用 `Dropdown.fromRange("Options", "A2:A20")`。下拉错误消息针对交互输入，业务校验仍由应用负责。
 
+### 无宏字段联动
+
+运行 [RulesReport.java](https://github.com/Doc-Weave-Kit/SheetWeave/blob/main/examples/RulesReport.java) 生成 XLSX 和 XLSB。第 3 行默认选择 No，C3 和 D3 灰显，负责人下拉切到空白来源，手填备注触发停止提示。把 B3 改为 Yes，负责人列表恢复，允许输入备注。
+
+```java
+Dropdown owners = Dropdown.of("Alex", "Sam");
+sheet.dropdown("B2:B4", Dropdown.of("Yes", "No"));
+sheet.dropdown("C2:C4", owners.enabledWhen("$B2=\"Yes\""));
+sheet.validation("D2:D4").formula("$B2=\"Yes\"")
+    .error("Notes disabled", "Set Required? to Yes before entering notes.");
+sheet.conditionalFormat("C2:D4").when("$B2=\"No\"")
+    .background("#E7E6E6").color("#777777");
+```
+
+在 [XML 模板](https://github.com/Doc-Weave-Kit/SheetWeave/blob/main/examples/rules/Report.sw.xml) 中绑定 `choices` 和 `owners`，在 [样式表](https://github.com/Doc-Weave-Kit/SheetWeave/blob/main/examples/rules/Report.scss) 中单独定义灰显样式。
+
+```xml
+<sw:dropdown range="B2:B4" options="choices"/>
+<sw:dropdown range="C2:C4" options="owners" enabledWhen='$B2="Yes"'/>
+<sw:validation range="D2:D4" formula='$B2="Yes"' errorTitle="Notes disabled"
+               errorMessage="Set Required? to Yes before entering notes."/>
+<sw:conditional-format range="C2:D4" formula='$B2="No"' class="disabled"/>
+```
+
+```scss
+.disabled { background-color: #E7E6E6; color: #777777; }
+```
+
+使用可信的 Excel 公式，按范围左上角写引用。`$B2` 固定 B 列，行号随行变化。可省略开头的 `=`。函数用英文名和逗号，跨格式时使用 XLSB 支持的公式子集。范围覆盖到末行也只生成一条规则。
+
+- 条件格式只改变背景色和字体颜色，先声明的规则优先。自定义验证公式返回真才允许输入，`allowBlank` 默认关闭。
+- `enabledWhen` 返回新的不可变下拉配置，关闭“忽略空值”。Excel 用 `IF` 在命名区域和 `veryHidden` 辅助表中的空白单元格之间切换。列表验证和自定义验证的范围不能相互重叠，条件格式可以覆盖两者。
+- 静态保护用 `sheet.protect().selectLockedCells(false)` 或 `protect="true" selectLockedCells="false"`，输入格要显式解锁。改动 B 列不会动态锁定、隐藏箭头或清除旧值。粘贴和导入的数据需在应用端复核。
+- 本次测试中，LibreOffice 导入时保留了联动下拉，另存为 XLSX 时丢失。分发二次保存的文件前请在目标客户端验证。
+
 ### XML 链接
 
 普通表格中 `href` 是固定地址，`sw:href` 是当前作用域表达式。明细列的 `href` 是当前记录的字段路径。每个单元格内的链接应占满单元格，默认公式。富文本链接使用 `type="native"`。目标支持 HTTP(S)、mailto 和内部地址。只把可信域名或允许的目标交给导出器。

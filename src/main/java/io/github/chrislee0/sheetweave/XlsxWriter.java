@@ -80,7 +80,19 @@ public final class XlsxWriter extends WorkbookWriter {
             if (xf.vertical!=null) emit(" vertical='"+xf.vertical.replace("middle","center")+"'");
             emit(xf.unlocked ? "/><protection locked='0'/></xf>" : "/></xf>");
         }
-        emit("</cellXfs><cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles></styleSheet>");
+        emit("</cellXfs><cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles>");
+        if (!styles.differentials.isEmpty()) {
+            emit("<dxfs count='"+styles.differentials.size()+"'>");
+            for (java.util.List<String> colors:styles.differentials.keySet()) {
+                emit("<dxf>");
+                if (colors.get(1)!=null) emit("<font><color rgb='FF"+colors.get(1).substring(1)+"'/></font>");
+                if (colors.get(0)!=null) emit("<fill><patternFill><bgColor rgb='FF"
+                    +colors.get(0).substring(1)+"'/></patternFill></fill>");
+                emit("</dxf>");
+            }
+            emit("</dxfs>");
+        }
+        emit("</styleSheet>");
     }
 
     @Override SheetData sheetData() {
@@ -138,6 +150,7 @@ public final class XlsxWriter extends WorkbookWriter {
             if (protectedSheet) {
                 emit("<sheetProtection sheet='1' objects='1' scenarios='1' autoFilter='"
                     +(filter == null ? "1" : "0")+"'");
+                if (!selectLocked) emit(" selectLockedCells='1'");
                 if (protection != null) emit(" algorithmName='SHA-512' spinCount='"+OfficePassword.SPINS
                     +"' saltValue='"+OfficePassword.base64(protection.salt)
                     +"' hashValue='"+OfficePassword.base64(protection.hash)+"'");
@@ -149,17 +162,30 @@ public final class XlsxWriter extends WorkbookWriter {
                 emit(merges);
                 emit("</mergeCells>");
             }
-            if (!dropdowns.isEmpty()) {
-                emit("<dataValidations count='"+dropdowns.size()+"'>");
-                for (DropdownLists.Rule rule:dropdowns.values()) {
+            int priority=0;
+            for (ConditionalFormat f:formats) {
+                emit("<conditionalFormatting sqref='"+f.range.address+"'><cfRule type='expression' dxfId='"
+                    +f.id+"' priority='"+(++priority)+"'><formula>"+escape(f.expression)
+                    +"</formula></cfRule></conditionalFormatting>");
+            }
+            if (validationCount()>0) {
+                emit("<dataValidations count='"+validationCount()+"'>");
+                for (DropdownLists.Rule rule:lists) {
                     Dropdown d=rule.dropdown;
                     java.util.StringJoiner refs=new java.util.StringJoiner(" ");
                     for (Range r:rule.ranges) refs.add(r.address);
                     emit("<dataValidation type='list' errorStyle='stop' showErrorMessage='1' allowBlank='"
                         +(d.allowBlank ? 1 : 0)+"' sqref='"+refs+"'");
                     if (d.message!=null) emit(" errorTitle='"+escape(d.title)+"' error='"+escape(d.message)+"'");
-                    emit("><formula1>"+escape(rule.name==null ? d.source.inline : rule.name.name)
-                        +"</formula1></dataValidation>");
+                    String source=rule.name==null ? d.source.inline : rule.name.name;
+                    if (d.condition!=null) source="IF("+d.condition+","+source+","+rule.blank.name+")";
+                    emit("><formula1>"+escape(source)+"</formula1></dataValidation>");
+                }
+                for (Validation v:validations) {
+                    emit("<dataValidation type='custom' errorStyle='stop' showErrorMessage='1' allowBlank='"
+                        +(v.allowBlank ? 1 : 0)+"' sqref='"+v.range.address+"'");
+                    if (v.message!=null) emit(" errorTitle='"+escape(v.title)+"' error='"+escape(v.message)+"'");
+                    emit("><formula1>"+escape(v.expression)+"</formula1></dataValidation>");
                 }
                 emit("</dataValidations>");
             }
