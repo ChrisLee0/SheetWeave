@@ -27,6 +27,7 @@ public final class Details<T> {
     private final Map<Integer,Expressions.Value> dropdowns=new LinkedHashMap<>();
     private RowBands bands=new RowBands();
     private int headerHeight, rowHeight;
+    private String borderColor;
     private Details() {}
     public static <T> Details<T> create() { return new Details<>(); }
 
@@ -93,6 +94,12 @@ public final class Details<T> {
         return this;
     }
 
+    /** Apply a thin border to every header and body cell, including columns added later. */
+    public Details<T> borders(String color) {
+        borderColor = Colors.hex(Objects.requireNonNull(color, "color"));
+        return this;
+    }
+
     public Details<T> striped() { return backgrounds("#E6F3FF", "white"); }
 
     public Details<T> backgrounds(String odd,String even) {
@@ -149,7 +156,12 @@ public final class Details<T> {
         for (Column<T> col : columns) {
             Map<String,String> title = new HashMap<>(col.title);
             title.putAll(headerStyle);
-            layout.add(new Column<>(col.header, col.getter, title, new HashMap<>(col.body)));
+            Map<String,String> body = new HashMap<>(col.body);
+            if (borderColor != null) {
+                title.put("border-color", borderColor);
+                body.put("border-color", borderColor);
+            }
+            layout.add(new Column<>(col.header, col.getter, title, body));
         }
         check(!layout.isEmpty() && layout.size()<=TableLayout.MAX_COLUMNS,"Invalid detail column count");
         List<Map<String,String>> odd=new ArrayList<>(), even=new ArrayList<>();

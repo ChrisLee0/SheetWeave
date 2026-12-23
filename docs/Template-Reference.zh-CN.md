@@ -34,7 +34,7 @@
 
 ```scss
 .report {
-  th, td { vertical-align: middle; }
+  th, td { border-color: #94A8BC; vertical-align: middle; }
   th { background-color: #163752; color: white; font-weight: bold; }
   td.money {
     text-align: right;

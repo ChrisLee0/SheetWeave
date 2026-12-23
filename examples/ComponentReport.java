@@ -11,9 +11,12 @@ public class ComponentReport {
         int count = args.length == 0 ? 12 : Integer.parseInt(args[0]);
         SheetWeave builder = SheetWeave.create()
             .componentResource("List", "components/List.sw.xml", "components/List.scss")
-            .componentResource("Section", "components/Section.sw.xml")
+            .componentResource("Section", "components/Section.sw.xml", "components/List.scss")
             .component("Footer", (data, context) ->
-                Collections.singletonList(new Object[]{"Source", data}).iterator())
+                Collections.singletonList(new Object[]{
+                    Cell.of("Source").attribute("border-color", "#94A8BC"),
+                    Cell.of(data).attribute("border-color", "#94A8BC")
+                }).iterator())
             .templateResource("components/Report.sw.xml");
         CompiledTemplate report = builder.compile();
         Path schemas = Files.createDirectories(Paths.get("target/schema"));

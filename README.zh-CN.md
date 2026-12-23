@@ -18,7 +18,7 @@ Details.<Order>create()
     .column("Date", 14, o -> o.day).date().center()
     .column("Amount", 16, o -> o.amount).decimal().right()
     .column("Tracking", 16, o -> Cell.link("https://example.org/track/" + o.id, "Track"))
-    .headerColors("#40454C", "white").striped()
+    .headerColors("#40454C", "white").striped().borders("#94A8BC")
     .export("Orders", orders)
     .writeTo(Paths.get("target/orders.xlsx"));
 ```
@@ -119,6 +119,7 @@ Details<Order> layout = Details.<Order>create()
     .column("Owner", 24, o -> o.getOwner().getName())
     .column("Due Date", 16, Order::getDue).center().format("yyyy-mm-dd")
     .column("Amount", 18, Order::getAmount).align("right").format("#,##0.00")
+    .borders("#94A8BC")
     .backgrounds("#E6F3FF", "white")
     .foregrounds("navy", "black");
 
@@ -135,7 +136,7 @@ sheet.freezeTopRow().details(layout, orders);
 | `layout.rows(rows)` | 生成布局快照 `RowBlock`，用于纵向或横向组合。 |
 | `sheet.header("ID", "Name").rows(data)` | 直接写 `Iterable<Object[]>`。需指定宽度可改用 `Header.of(label, width)`。 |
 
-省略宽度可用 `column(label, getter)`。`center()`、`right()`、`date()`、`dateTime()`、`decimal()`（`#,##0.00`）和 `percent()`（`0.00%`）作用于上一列。特殊需求用 `align(...)`、`format(...)`。`heights(28, 20)` 指定表头和正文行高，单位为磅。`striped()` 使用浅蓝和白色，`backgrounds(odd, even)` 和 `foregrounds(odd, even)` 可指定奇偶行的背景和文字颜色。
+省略宽度可用 `column(label, getter)`。`center()`、`right()`、`date()`、`dateTime()`、`decimal()`（`#,##0.00`）和 `percent()`（`0.00%`）作用于上一列。特殊需求用 `align(...)`、`format(...)`。`heights(28, 20)` 指定表头和正文行高，单位为磅。`borders("#94A8BC")` 给所有表头格和数据格添加细边框，省略时默认无边框。`striped()` 使用浅蓝和白色，`backgrounds(odd, even)` 和 `foregrounds(odd, even)` 可指定奇偶行的背景和文字颜色。
 
 需要固定汇总页和自动分页明细时，先调用 `cover.appendTo(book, bindings)`，再调用 `book.details(...)`。完整示例见 [HybridReport.java](examples/HybridReport.java)。
 
@@ -335,6 +336,7 @@ java -cp .:target/classes Orders
 .report {
     font-family: "Microsoft YaHei";
     font-size: 11pt;
+    text, th, td { border-color: #94A8BC; }
     #title { font-size: 16pt; font-weight: bold; text-align: center; }
     thead th {
         background-color: #184A70;
@@ -947,7 +949,7 @@ public void download(HttpServletResponse response) throws IOException {
 
 ```java
 static void exportIds(Iterable<String> ids, OutputStream out) throws IOException {
-    Details<String> layout = Details.<String>create().column("ID", 28, id -> id).striped();
+    Details<String> layout = Details.<String>create().column("ID", 28, id -> id).striped().borders("#94A8BC");
     SheetWeave.workbook(book -> {
         long total = book.details("Data", layout, ids, 500_000,
             page -> page.freezeTopRow().autoFilter().hideGridLines()

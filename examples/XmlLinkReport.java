@@ -15,7 +15,7 @@ public final class XmlLinkReport {
 
     public static void main(String[] args) throws IOException {
         CompiledTemplate plan=SheetWeave.create().templateResource("links/Report.sw.xml")
-            .stylesheet(".bold { font-weight: bold; }").compile();
+            .stylesheet("th, td { border-color: #94A8BC; } .bold { font-weight: bold; }").compile();
         List<Map<String,String>> orders=Arrays.asList(
             order("ORD-001","Desk lamp","North West"), order("ORD-002","Chair","广州"));
         for (ExcelFormat format:ExcelFormat.values()) {

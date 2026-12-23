@@ -18,7 +18,7 @@ Details.<Order>create()
     .column("Date", 14, o -> o.day).date().center()
     .column("Amount", 16, o -> o.amount).decimal().right()
     .column("Tracking", 16, o -> Cell.link("https://example.org/track/" + o.id, "Track"))
-    .headerColors("#40454C", "white").striped()
+    .headerColors("#40454C", "white").striped().borders("#94A8BC")
     .export("Orders", orders)
     .writeTo(Paths.get("target/orders.xlsx"));
 ```
@@ -119,6 +119,7 @@ Details<Order> layout = Details.<Order>create()
     .column("Owner", 24, o -> o.getOwner().getName())
     .column("Due Date", 16, Order::getDue).center().format("yyyy-mm-dd")
     .column("Amount", 18, Order::getAmount).align("right").format("#,##0.00")
+    .borders("#94A8BC")
     .backgrounds("#E6F3FF", "white")
     .foregrounds("navy", "black");
 
@@ -135,7 +136,7 @@ sheet.freezeTopRow().details(layout, orders);
 | `layout.rows(rows)` | Snapshot a `RowBlock` for composition, including horizontal lanes. |
 | `sheet.header("ID", "Name").rows(data)` | Write an `Iterable<Object[]>` directly. Use `Header.of(label, width)` when widths matter. |
 
-Omit the width with `column(label, getter)`. Use `center()`, `right()`, `date()`, `dateTime()`, `decimal()` (`#,##0.00`) and `percent()` (`0.00%`) for the last column. `align(...)` and `format(...)` accept explicit values. `heights(28, 20)` sets header and body heights in points. `striped()` chooses light blue and white. Set `backgrounds(odd, even)` and `foregrounds(odd, even)` for custom bands.
+Omit the width with `column(label, getter)`. Use `center()`, `right()`, `date()`, `dateTime()`, `decimal()` (`#,##0.00`) and `percent()` (`0.00%`) for the last column. `align(...)` and `format(...)` accept explicit values. `heights(28, 20)` sets header and body heights in points. `borders("#94A8BC")` draws thin borders around every header and data cell. Omit it to keep the default borderless layout. `striped()` chooses light blue and white. Set `backgrounds(odd, even)` and `foregrounds(odd, even)` for custom bands.
 
 For fixed covers plus paged data, call `cover.appendTo(book, bindings)` before `book.details(...)`. See [HybridReport.java](examples/HybridReport.java).
 
@@ -335,6 +336,7 @@ Place the following two resources in `src/main/resources/reports/`. Copy [sheetw
 .report {
     font-family: "Microsoft YaHei";
     font-size: 11pt;
+    text, th, td { border-color: #94A8BC; }
     #title { font-size: 16pt; font-weight: bold; text-align: center; }
     thead th {
         background-color: #184A70;
@@ -941,7 +943,7 @@ Use the following method with an `Iterable<String>` of IDs. Every page has the s
 
 ```java
 static void exportIds(Iterable<String> ids, OutputStream out) throws IOException {
-    Details<String> layout = Details.<String>create().column("ID", 28, id -> id).striped();
+    Details<String> layout = Details.<String>create().column("ID", 28, id -> id).striped().borders("#94A8BC");
     SheetWeave.workbook(book -> {
         long total = book.details("Data", layout, ids, 500_000,
             page -> page.freezeTopRow().autoFilter().hideGridLines()

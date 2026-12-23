@@ -64,7 +64,7 @@ public final class QuickStart {
             .column("Date", 14, o -> o.day).date().center()
             .column("Amount", 16, o -> o.amount).decimal().right()
             .column("Tracking", 16, o -> Cell.link("https://example.org/track/" + o.id, "Track"))
-            .headerColors("#40454C", "white").striped()
+            .headerColors("#40454C", "white").striped().borders("#94A8BC")
             .export("Orders", orders)
             .writeTo(Paths.get("target/orders.xlsx"));
     }
@@ -76,7 +76,7 @@ public final class QuickStart {
 - `layout.export("Orders", rows)` 返回延迟执行的 `WorkbookExport`。默认每张表 1,000,000 条数据，另加一行冻结且可筛选的表头。第三个参数可指定 1 到 1,048,575。先完成列定义再导出。每次调用 `build()`、`stage()` 或 `writeTo(...)` 都会执行一次。
 - `book.details("Orders", layout, rows)` 适合已有工作簿。返回 `long` 数据条数，不含表头。第一张叫 Orders，后续叫 Orders 2、Orders 3 等，检查重名时忽略大小写。空数据保留表头，刚好整页不会产生额外空表。
 - `sheet.details(layout, rows)` 只在当前表追加，适合固定标题和表尾。`layout.rows(rows)` 返回 `RowBlock`，用于横向组合。以上两种方法和 XML 块都不会自动换表。打开新表后不能回写旧表。
-- `column(label, getter)` 可省略宽度。`center()`、`right()`、`date()`、`dateTime()`、`decimal()`、`percent()` 作用于前一列。自定义用 `align(...)`、`format(...)`。百分比的原值 0.15 显示为 15.00%。整表可设 `heights(28, 20)`、`headerColors("#40454C", "white")`、`backgrounds(odd, even)`、`foregrounds(odd, even)`。
+- `column(label, getter)` 可省略宽度。`center()`、`right()`、`date()`、`dateTime()`、`decimal()`、`percent()` 作用于前一列。自定义用 `align(...)`、`format(...)`。百分比的原值 0.15 显示为 15.00%。整表细边框用 `borders("#94A8BC")`，按列复用样式。整表可设 `heights(28, 20)`、`headerColors("#40454C", "white")`、`backgrounds(odd, even)`、`foregrounds(odd, even)`。
 - 需要换表时设置自定义视图，使用下面的五参数调用。回调替代默认设置，每张表执行一次，不能在其中写行。示例中的 `layout` 为 `Details<Order>`，`orders` 为 `Iterable<Order>`。
 
 ```java
@@ -142,7 +142,7 @@ SheetWeave.workbook(book -> {
 ### src/main/resources/Delivery.scss
 
 ```scss
-th, td { font-family: Calibri; font-size: 11pt; vertical-align: middle; }
+th, td { border-color: #94A8BC; font-family: Calibri; font-size: 11pt; vertical-align: middle; }
 th { background-color: #40454C; color: white; font-weight: bold; text-align: center; }
 th.title { font-size: 22pt; }
 td { color: black; text-align: left; }

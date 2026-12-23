@@ -29,7 +29,7 @@ public final class QuickStart {
             .column("Date", 14, o -> o.day).date().center()
             .column("Amount", 16, o -> o.amount).decimal().right()
             .column("Tracking", 16, o -> Cell.link("https://example.org/track/" + o.id, "Track"))
-            .headerColors("#40454C", "white").striped()
+            .headerColors("#40454C", "white").striped().borders("#94A8BC")
             .export("Orders", orders)
             .writeTo(Paths.get("target/orders.xlsx"));
     }

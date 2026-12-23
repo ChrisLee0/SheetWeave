@@ -25,6 +25,29 @@ public class ExportTest {
         return Details.<Integer>create().column("Id", 11, i -> i).center();
     }
 
+    @Test public void detailBordersAreOptionalAndSharedAcrossHeadersAndBands() throws IOException {
+        List<Integer> data = Arrays.asList(1, 2);
+        Details<Integer> layout = ids().striped();
+        String plain = xml(unzip(layout.export("Plain", data).build()), "xl/styles.xml");
+        assertTrue(plain.contains("<borders count='1'>"));
+        layout.borders("#94A8BC").column("Amount", i -> i).decimal();
+        Map<String,byte[]> parts = unzip(layout.export("Data", data).build());
+        String styles = xml(parts, "xl/styles.xml");
+        assertTrue(styles.contains("<borders count='2'>"));
+        assertEquals(4, styles.split("FF94A8BC").length-1);
+        assertTrue(styles.contains("#,##0.00"));
+        assertTrue(styles.contains("FFE6F3FF"));
+        String xfs = styles.substring(styles.indexOf("<cellXfs"),styles.indexOf("</cellXfs>"));
+        assertEquals(1, xfs.split("borderId='0'").length-1);
+        byte[] bin = unzip(layout.export("Data",data).format(ExcelFormat.XLSB).build()).get("xl/styles.bin");
+        assertEquals(2, records(bin,0x2e).size());
+        java.nio.ByteBuffer grid = records(bin,0x2e).get(1);
+        for (int edge=0; edge<4; edge++) assertEquals(1,grid.getShort(1+edge*10));
+        List<java.nio.ByteBuffer> binaryStyles = records(bin,0x2f);
+        for (int i=2; i<binaryStyles.size(); i++) assertEquals(1,binaryStyles.get(i).getShort(8));
+        assertThrows(SheetWeaveException.class, () -> ids().borders("invalid"));
+    }
+
     private Path temp() { return folder.getRoot().toPath(); }
     private long files() throws IOException {
         try (Stream<Path> children = Files.list(temp())) { return children.count(); }

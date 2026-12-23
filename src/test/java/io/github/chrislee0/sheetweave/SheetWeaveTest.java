@@ -27,7 +27,7 @@ public class SheetWeaveTest {
             .bind("showNote", true).bind("note", "已复核").writeTo(out);
         String sheet = part(out.toByteArray(), "worksheets/sheet1.xml");
         String styles = part(out.toByteArray(), "styles.xml");
-        for (String value : Arrays.asList("count='3'", "A3:A4", "B3:C3", ">A<", ">12345.67<", "大额", "普通",
+        for (String value : Arrays.asList("count='4'", "A3:A4", "B3:C3", "A7:C7", ">A<", ">12345.67<", "大额", "普通",
                 "备注：已复核", "width='22.7109375'", "ySplit='4'")) assertTrue(value, sheet.contains(value));
         assertFalse(sheet.contains("hidden"));
         assertTrue(styles.contains("#,##0.00"));

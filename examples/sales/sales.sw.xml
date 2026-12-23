@@ -18,6 +18,6 @@
         </tr>
       </tbody>
     </table>
-    <sw:text sw:if="showNote">备注：<sw:out value="note" /></sw:text>
+    <sw:text span="3" sw:if="showNote">备注：<sw:out value="note" /></sw:text>
   </sw:sheet>
 </sw:workbook>
