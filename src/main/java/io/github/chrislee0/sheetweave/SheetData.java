@@ -14,6 +14,11 @@ abstract class SheetData implements AutoCloseable {
     final List<ConditionalFormat> formats=new ArrayList<>();
     final Set<Integer> hiddenColumns = new HashSet<>();
     boolean selectLocked=true;
+    boolean waitingForHeader;
+    int zoom=100;
+    Range focus;
+    String tabColor;
+    Outline rowOutline,columnOutline;
 
     int validationCount() { return lists.size()+validations.size(); }
 

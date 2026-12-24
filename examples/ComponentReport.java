@@ -12,8 +12,8 @@ public class ComponentReport {
             heading("Owner report"),
             dataTable(Arrays.asList("Taylor", "Alex"),
                 field("Owner\nName", String::toString).id("owner"),
-                field("Length", String::length).right().autoWidth(50, 8, 20)),
-            when(args.length > 0, () -> row("Draft"))).freeze(0, 2))
+                field("Length", String::length).right().width(12)),
+            when(args.length > 0, () -> row("Draft"))).freezeHeader().autoFilter())
             .columnProfiles(ColumnProfile.load("examples/global.ini"))
             .write(Paths.get("target/components.xlsx"));
     }

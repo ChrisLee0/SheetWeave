@@ -67,10 +67,16 @@ Lengths converts absolute units. ColumnWidths resolves each fixed width before s
 
 FieldSpec expands either a field or a group before source iteration. A styled RowBlock passes scope to a lane sharing the existing placement grid. Each table resolves INI by logical and physical sheet names and prepares column styles for odd and even rows. Sampled rows retain their extracted values and, when needed, style choices so callbacks run once.
 
-SheetData.Prepared holds style IDs by value kind. A sheet-local StyleCache uses the prepared base and immutable overlay identities as keys and resets at 2,048 combinations. A cache reset never removes workbook style records. One-off style objects lose this optimization. Reuse named styles and keep the number of distinct final property sets bounded. The standard detail path takes raw values. Inline Cell objects retain style references and reuse prepared combinations for non-link data cells. Merged cells and native links keep the full rendering path.
+SheetData.Prepared holds style IDs by value kind. A sheet-local StyleCache uses the prepared base and immutable overlay identities as keys and holds at most 2,048 combinations. A second-chance queue evicts one cold entry when full. Hits mark entries for reuse without constructing lookup keys. Evicting an overlay leaves workbook style records intact. One-off style objects lose this optimization. Reuse named styles and keep the number of distinct final property sets bounded. The standard detail path takes raw values. Inline Cell objects retain style references and reuse prepared combinations for non-link data cells. Merged cells and native links keep the full rendering path.
 
 ## Per-export state and observability
 
 Theme resolution overlays immutable workbook and sheet values before opening blocks. Each occurrence receives a read-only RenderContext. Page decorations share the layout pass so column widths and visibility are known before the first write. Inferred filters measure only the body. One sheet owns physical column visibility. Both encoders receive the same hidden set.
 
 A RenderTrace belongs to one writer. It tracks matched rule identities and the bounds of active named cursors. No cell history is retained. ExportMetrics records phase transitions and infrequent JVM heap samples on the writer thread. Neither feature starts a thread or stores state in a profile.
+
+## Reading features in a single pass
+
+The first detail cursor publishes its physical header position before writing heading cells. Smart freezing delays the worksheet view until that signal, retaining only a bounded encoded title prefix. The filter ends at the last row consumed by that cursor. Neither operation reevaluates a title component or reopens the input. XLSX outline levels use a sparse map of range boundaries. Row measurement is opt-in and inspects wrapped text on the current row only.
+
+Row selectors populate a cursor-local list of matching layers once per record. Each field overlays those layers on its odd or even prepared base before applying field rules. Inline cells store optional roles and native targets in lazily allocated metadata. A contents tab is appended after visible report sheets and before validation helpers. It needs only the workbook's existing list of tab names and visibility.

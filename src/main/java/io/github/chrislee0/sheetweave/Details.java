@@ -38,7 +38,18 @@ public final class Details<T> {
 
     private final List<Column<T>> columns=new ArrayList<>();
     private final Map<Integer,Dropdown> dropdowns=new LinkedHashMap<>();
-    private RowBands bands=new RowBands();
+    private final RowBands bands=new RowBands();
+    private final List<Function<? super T,Style>> rowRules=new ArrayList<>();
+
+    public Details<T> rowStyleWhen(java.util.function.Predicate<? super T> condition, Style... layers) {
+        Objects.requireNonNull(condition);
+        Style style=Style.compose(layers);
+        return rowStyleBy(item -> condition.test(item) ? style : null);
+    }
+    public Details<T> rowStyleBy(Function<? super T,Style> select) {
+        rowRules.add(Objects.requireNonNull(select));
+        return this;
+    }
     private int headerHeight, rowHeight;
     private String borderColor;
     private Details() {}
@@ -174,12 +185,12 @@ public final class Details<T> {
     }
 
     /** Snapshot the layout without opening the supplied source. */
-    public RowBlock rows(Iterable<? extends T> source) {
+    public DataTable<T> rows(Iterable<? extends T> source) {
         Objects.requireNonNull(source);
-        return new RowBlock(plan(source));
+        return new DataTable<>(plan(source),bands.copy(),new ArrayList<>(rowRules));
     }
 
-    private Plan plan(Iterable<? extends T> source) {
+    private DataTable.Factory<T> plan(Iterable<? extends T> source) {
         Set<String> ids = new HashSet<>();
         List<Column<T>> layout = new ArrayList<>();
         boolean hasRules = false;
@@ -207,11 +218,11 @@ public final class Details<T> {
             layout.add(copy);
         }
         check(!layout.isEmpty() && layout.size() <= TableLayout.MAX_COLUMNS,"Invalid detail column count");
-        boolean dynamic = hasRules;
-        RowBands palette = bands.copy();
+        boolean fieldRules = hasRules;
         Map<Integer,Dropdown> rules = new LinkedHashMap<>(dropdowns);
         int titlePoints = headerHeight, bodyPoints = rowHeight;
-        return lane -> {
+        return (palette,selectors) -> lane -> {
+            boolean dynamic = fieldRules || !selectors.isEmpty();
             lane.fit(layout.size());
             Sheet sheet = lane.sheet;
             WorkbookWriter book = sheet.book;
@@ -260,13 +271,15 @@ public final class Details<T> {
                     int position = lane.offset+i+1;
                     sheet.columnVisibility(position,col.id,col.hidden,style.remove("hidden"));
                     String raw = style.remove("width");
-                    Double byId = sheet.byId.get(col.id);
-                    if (byId != null) sheet.headerWidth(position,byId);
-                    else if (col.sample > 0) sizing[i] = new ColumnWidths.Sample(col.sample,col.min,col.max);
-                    else if (col.header.raw > 0) sheet.headerWidth(position,col.header.raw);
-                    else if (raw != null && (col.body.containsKey("width") || !sheet.explicitWidths.contains(position))) {
-                        if (raw.startsWith("auto")) sizing[i] = ColumnWidths.Sample.parse(raw);
-                        else sheet.headerWidth(position,Double.parseDouble(raw));
+                    if (!sheet.explicitWidths.contains(position)) {
+                        Double byId = sheet.byId.get(col.id);
+                        if (byId != null) sheet.headerWidth(position,byId);
+                        else if (col.sample > 0) sizing[i] = new ColumnWidths.Sample(col.sample,col.min,col.max);
+                        else if (col.header.raw > 0) sheet.headerWidth(position,col.header.raw);
+                        else if (raw != null) {
+                            if (raw.startsWith("auto")) sizing[i] = ColumnWidths.Sample.parse(raw);
+                            else sheet.headerWidth(position,Double.parseDouble(raw));
+                        }
                     }
                     if (sizing[i] != null) {
                         largest = Math.max(largest,sizing[i].rows);
@@ -284,14 +297,42 @@ public final class Details<T> {
                 final Deque<Object[]> buffer = new ArrayDeque<>();
                 final Deque<SheetData.Prepared[]> sampledStyles = dynamic && samples > 0 ? new ArrayDeque<>() : null;
                 int firstBody;
+                boolean filtered;
                 boolean header = true, first = true;
                 Iterator<? extends T> iterator;
 
+                final Style[] overlays = selectors.isEmpty() ? null : new Style[selectors.size()];
+                int active;
+                long reserved;
+
+                private void select(T item, int row) {
+                    active=0;
+                    try {
+                        for (int i=0;i<selectors.size();i++) {
+                            Style style=selectors.get(i).apply(item);
+                            if (style!=null) overlays[active++]=style;
+                        }
+                    } catch (RuntimeException ex) { throw lane.failure(ex,row,lane.offset,null); }
+                }
+
+                private SheetData.Prepared resolve(T item, Column<T> column, SheetData.Prepared base) {
+                    for (int i=0;i<active;i++) base=sheet.styleCache.overlay(base,overlays[i]);
+                    return column.rules.isEmpty() ? base : column.resolve(item,base,sheet.styleCache);
+                }
+
+                private void reserve(long bytes) {
+                    book.reserveSample(bytes);
+                    reserved+=bytes;
+                }
+
                 private void sample() {
+                    if (book.sampleRemaining==0) throw new SheetWeaveException("Sampling disabled by memory limit");
                     iterator = source.iterator();
                     for (int j = 0; j < samples && iterator.hasNext(); j++) {
                         book.checkpoint();
                         T item = iterator.next();
+                        reserve(64L+layout.size()*(dynamic ? 64L : 48L));
+                        if (overlays!=null) select(item,-1);
                         Object[] row = new Object[layout.size()];
                         SheetData.Prepared[] selected = null;
                         if (dynamic) {
@@ -303,7 +344,10 @@ public final class Details<T> {
                             Column<T> c = layout.get(i);
                             try {
                                 row[i] = c.getter.apply(item);
-                                if (dynamic) selected[i] = c.resolve(item, selected[i], sheet.styleCache);
+                                if (dynamic) selected[i] = resolve(item,c,selected[i]);
+                                Object value = row[i] instanceof Cell ? ((Cell)row[i]).value : row[i];
+                                if (value instanceof CharSequence) reserve(2L*((CharSequence)value).length());
+                                else if (value instanceof RichText) reserve(2L*((RichText)value).length());
                                 if (sizing[i]!=null && j < sizing[i].rows) widths[i] = Math.max(widths[i],display(row[i]));
                             } catch (RuntimeException ex) { throw lane.failure(ex,-1,lane.offset+i,c.id); }
                         }
@@ -318,6 +362,7 @@ public final class Details<T> {
 
                 public boolean next(Line line) {
                     if (header) {
+                        filtered=sheet.detailHeader(line.row);
                         check(line.row >= lane.grid.end(), "Table overlaps preceding rowspan");
                         for (int i=0;i<layout.size();i++) {
                             Column<T> col=layout.get(i);
@@ -334,8 +379,13 @@ public final class Details<T> {
                         return true;
                     }
                     Object[] cached = buffer.poll();
+                    if (cached==null && reserved>0) {
+                        book.sampleRemaining+=reserved;
+                        reserved=0;
+                    }
                     if (iterator == null) iterator = source.iterator();
                     if (cached == null && !iterator.hasNext()) {
+                        if (filtered) sheet.detailRange(firstBody-1,line.row-1,lane.offset,layout.size());
                         if (line.row>firstBody) rules.forEach((col,rule) -> sheet.dropdown(
                             SheetData.ref(firstBody,lane.offset+col)+":"+SheetData.ref(line.row-1,lane.offset+col),rule));
                         return false;
@@ -344,13 +394,14 @@ public final class Details<T> {
                     SheetData.Prepared[] styles = cached != null && dynamic
                         ? sampledStyles.remove() : (first ? oddStyles : evenStyles);
                     first=!first;
+                    if (cached==null && overlays!=null) select(item,line.row);
                     for (int i=0;i<layout.size();i++) {
                         if ((i & 63) == 0) book.checkpoint();
                         Column<T> column = layout.get(i);
                         try {
                             Object value = cached == null ? column.getter.apply(item) : cached[i];
                             SheetData.Prepared selected = styles[i];
-                            if (dynamic && cached == null) selected = column.resolve(item,selected,sheet.styleCache);
+                            if (dynamic && cached == null) selected = resolve(item,column,selected);
                             sheet.preparedCell(line.row, lane.offset+i, value, selected);
                         } catch (RuntimeException ex) { throw lane.failure(ex,line.row,lane.offset+i,column.id); }
                     }

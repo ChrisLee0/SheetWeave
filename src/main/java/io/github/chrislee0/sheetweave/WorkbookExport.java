@@ -26,6 +26,28 @@ public final class WorkbookExport {
     private java.util.function.Consumer<Diagnostic> debug;
     private ExportStats stats;
     private boolean measured;
+    private int compression = -1;
+    private long sampleLimit = Long.MAX_VALUE;
+    private String contents;
+
+    /** ZIP level from 0 through 9. The default delegates to the JDK. */
+    public WorkbookExport compressionLevel(int level) {
+        check(level>=0 && level<=9,"Compression level must be 0..9");
+        compression=level;
+        return this;
+    }
+    /** Estimated live sample storage across active tables. Zero disallows sampling. */
+    public WorkbookExport sampleMemoryLimitMB(int megabytes) {
+        check(megabytes>=0,"Negative sample limit");
+        sampleLimit=megabytes*1048576L;
+        return this;
+    }
+    public WorkbookExport contentsSheet() { return contentsSheet("Contents"); }
+    public WorkbookExport contentsSheet(String name) {
+        WorkbookWriter.validateSheetName(name);
+        contents=name;
+        return this;
+    }
 
     /** Opt in to phase timing, sampled JVM heap usage and style cache counters. */
     public WorkbookExport measure() { measured=true; return this; }
@@ -150,6 +172,9 @@ public final class WorkbookExport {
     private void writePackage(OutputStream output, ExcelFormat format, Mode delivery) throws IOException {
         WorkbookWriter book = format.writer(output, delivery, directory);
         book.profiles = profiles;
+        book.contents=contents;
+        book.sampleRemaining=sampleLimit;
+        if (compression>=0) book.zip.setLevel(compression);
         book.theme = theme;
         book.cancellation = cancellation;
         book.progress = progress;

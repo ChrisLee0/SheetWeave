@@ -19,6 +19,13 @@ public abstract class WorkbookWriter implements Closeable {
     }
     final ZipOutputStream zip;
     ColumnProfile[] profiles = {};
+    String contents;
+    long sampleRemaining=Long.MAX_VALUE;
+
+    void reserveSample(long bytes) {
+        check(bytes<=sampleRemaining,"Sample memory limit exceeded. Use fixed widths or a smaller sample.");
+        sampleRemaining-=bytes;
+    }
     Theme theme = Theme.theme();
     Runnable cancellation;
     Consumer<ExportStats> progress;
@@ -176,6 +183,20 @@ public abstract class WorkbookWriter implements Closeable {
         return new DetailPages<T>(rows, rowsPerSheet).write(this, name, layout, setup);
     }
 
+    private void appendContents() {
+        int count=names.size();
+        Sheet index=sheet(contents);
+        if (activeTab<0) index.active();
+        index.width(42).freezeTopRow().hideGridLines();
+        index.styledRow(SheetWeave.style().bold().background("#17365D").color("white"),contents);
+        for (int i=0;i<count;i++) {
+            if (visibility.get(i)!=Sheet.Visibility.VISIBLE) continue;
+            String name=names.get(i);
+            index.row(Cell.nativeLink("#'"+name.replace("'","''")+"'!A1",name));
+        }
+        index.finish();
+    }
+
     private static String link(int id, String type, String target) {
         return "<Relationship Id='rId"+id+"' Type='"+REL+"/"+type+"' Target='"+target+"'/>";
     }
@@ -201,6 +222,7 @@ public abstract class WorkbookWriter implements Closeable {
             check(current != null, "At least one sheet is required");
             current.finish();
             check(firstVisible() >= 0, "At least one visible sheet is required");
+            if (contents!=null) appendContents();
             lists.finish(this);
             if (trace!=null) for (ColumnProfile profile : profiles) profile.unused(trace);
             part("_rels/.rels", RELS+link(1,"officeDocument","xl/workbook"+extension)

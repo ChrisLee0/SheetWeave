@@ -7,7 +7,7 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 /** MS-XLSB 2.1.7.62 and 2.2.1. BrtWsDim is optional, so no row count or seek is needed. */
 final class XlsbSheet extends SheetData {
     private final XlsbWriter book;
-    private final Biff12 out = new Biff12();
+    private Biff12 out = new Biff12();
     private final Biff12 cells = new Biff12();
     private final Biff12 merges = new Biff12();
     private final int[] first = new int[16], last = new int[16];
@@ -21,10 +21,12 @@ final class XlsbSheet extends SheetData {
     }
 
     @Override void start(boolean gridlines, int x, int y, Map<Integer,Double> columns) {
+        Biff12 titles=out.size()==0 ? null : out;
+        if (titles!=null) out=new Biff12();
         out.empty(0x85); // BrtBeginWsViews
         int flags = 0x398 | (gridlines ? 4 : 0) | (book.currentSelected() ? 64 : 0);
         out.header(0x89,30).u16(flags).u32(0).u32(0).u32(0).u32(64)
-            .u16(100).u16(0).u16(0).u16(0).u32(0);
+            .u16(zoom).u16(0).u16(0).u16(0).u32(0);
         if (x+y>0) {
             int pane = x==0 ? 2 : y==0 ? 1 : 0;
             out.header(0x97,29).real(x).real(y).u32(y).u32(x).u32(pane).u8(2); // BrtPane
@@ -39,6 +41,7 @@ final class XlsbSheet extends SheetData {
             out.empty(0x187);
         }
         out.empty(0x91); // BrtBeginSheetData
+        if (titles!=null) out.take(titles);
     }
 
     // MS-XLSB BrtSheetProtection flags allow actions when set, unlike SpreadsheetML.
@@ -86,6 +89,11 @@ final class XlsbSheet extends SheetData {
             .u8(0).u8(height==0 ? 0 : 0x20).u8(0).u32(spans); // BrtRowHdr
         for (int i=0;i<spans;i++) out.u32(first[i]).u32(last[i]);
         spans=0;
+        if (waitingForHeader) {
+            check((long)out.size()+cells.size()<=2097152,"Title prefix too large for freezeHeader. Use freeze(columns,rows)");
+            out.take(cells);
+            return;
+        }
         if (out.size()+cells.size()<32768) {
             out.take(cells);
             return;

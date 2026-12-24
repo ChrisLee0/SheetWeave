@@ -13,9 +13,15 @@ public final class Cell {
         this.columns = columns; this.rows = rows;
         return this;
     }
-    // The common case stores one immutable reference. Extra layers are resolved per sheet.
-    private String role;
-    public Cell role(String name) { role = Theme.name(name); return this; }
+    // Keep infrequently used metadata off ordinary inline cells.
+    private static final class Metadata { String role, target; }
+    private Metadata metadata;
+    String target() { return metadata==null ? null : metadata.target; }
+    public Cell role(String name) {
+        if (metadata==null) metadata=new Metadata();
+        metadata.role=Theme.name(name);
+        return this;
+    }
     private Style first;
     private Style[] more;
     private int count;
@@ -35,13 +41,13 @@ public final class Cell {
     }
 
     SheetData.Prepared apply(SheetData.Prepared base, StyleCache cache, Theme theme) {
-        if (role != null) base = cache.overlay(base,theme.style(role));
+        if (metadata!=null && metadata.role!=null) base = cache.overlay(base,theme.style(metadata.role));
         if (first != null) base = cache.overlay(base,first);
         for (int i=0;i<count;i++) base = cache.overlay(base,more[i]);
         return base;
     }
     Map<String,String> merge(Map<String,String> base, Theme theme) {
-        if (role != null) base = new Style(base).derive(theme.style(role)).values;
+        if (metadata!=null && metadata.role!=null) base = new Style(base).derive(theme.style(metadata.role)).values;
         if (first == null) return base;
         if (base.isEmpty() && count == 0) return first.values;
         Map<String,String> result = new HashMap<>(base);
@@ -49,9 +55,12 @@ public final class Cell {
         for (int i=0;i<count;i++) result.putAll(more[i].values);
         return result;
     }
-    final String target;
-    private Cell(Object value) { this(value,null); }
-    private Cell(Object value,String target) { this.value=value; this.target=target; }
+    private Cell(Object value) { this.value=value; }
+    private Cell(Object value,String target) {
+        this(value);
+        metadata=new Metadata();
+        metadata.target=target;
+    }
 
     /** Only pass trusted Excel expressions. Ordinary strings are always literal. */
     public static Cell formula(String expression) { return formula(expression,null); }

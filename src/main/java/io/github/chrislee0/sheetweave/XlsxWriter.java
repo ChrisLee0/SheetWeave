@@ -105,28 +105,56 @@ public final class XlsxWriter extends WorkbookWriter {
         private final StringBuilder merges = new StringBuilder();
         private final StringBuilder cells = new StringBuilder(), prefix = new StringBuilder();
 
+        private StringBuilder titles;
+        private int lastWritten;
+
         XmlSheet(Styles styles) { super(styles); }
 
         @Override void start(boolean gridlines, int x, int y, Map<Integer,Double> columns) {
+            if (tabColor!=null) emit("<sheetPr><tabColor"+rgb(tabColor)+"</sheetPr>");
             if (declared!=null) emit("<dimension ref='"+declared.address+"'/>");
-            if (!gridlines || x+y>0 || currentSelected()) {
+            if (!gridlines || x+y>0 || currentSelected() || zoom!=100 || focus!=null) {
                 emit("<sheetViews><sheetView workbookViewId='0' showGridLines='"+(gridlines?1:0)+"'"
+                    +(focus!=null && x+y==0 ? " topLeftCell='"+focus.address+"'" : "")
+                    +(zoom==100 ? "" : " zoomScale='"+zoom+"' zoomScaleNormal='"+zoom+"'")
                     +(currentSelected() ? " tabSelected='1'" : "")+">");
+                String pane="";
                 if (x+y>0) {
-                    String pane = x==0 ? "bottomLeft" : y==0 ? "topRight" : "bottomRight";
+                    boolean bottom=focus==null ? y>0 : y>0 && focus.top>=y;
+                    boolean right=focus==null ? x>0 : x>0 && focus.left>=x;
+                    pane=bottom ? (right ? "bottomRight" : "bottomLeft") : (right ? "topRight" : "topLeft");
                     emit("<pane xSplit='"+x+"' ySplit='"+y
-                        +"' topLeftCell='"+ref(y,x)+"' activePane='"+pane+"' state='frozen'/>");
+                        +"' topLeftCell='"+(focus==null ? ref(y,x) : ref(Math.max(y,focus.top),Math.max(x,focus.left)))
+                        +"' activePane='"+pane+"' state='frozen'/>");
                 }
+                if (focus!=null) emit("<selection"+(pane.isEmpty() ? "" : " pane='"+pane+"'")
+                    +" activeCell='"+focus.address+"' sqref='"+focus.address+"'/>");
                 emit("</sheetView></sheetViews>");
             }
-            if (!columns.isEmpty()) {
+            if (columnOutline!=null || rowOutline!=null) emit("<sheetFormatPr defaultRowHeight='15'"
+                +(columnOutline==null ? "" : " outlineLevelCol='"+columnOutline.maxLevel+"'")
+                +(rowOutline==null ? "" : " outlineLevelRow='"+rowOutline.maxLevel+"'")+"/>");
+            if (!columns.isEmpty() || columnOutline!=null) {
                 emit("<cols>");
-                columns.forEach((i,w)->emit("<col min='"+i+"' max='"+i+"'"
-                    +(w==0 ? "" : " width='"+w+"' customWidth='1'")
-                    +(hiddenColumns.contains(i) ? " hidden='1'" : "")+"/>"));
+                if (columnOutline==null) columns.forEach((i,w) -> column(i,w,""));
+                else for (int i=1;i<=TableLayout.MAX_COLUMNS;i++) {
+                    String attrs=columnOutline.at(i);
+                    Double width=columns.get(i);
+                    if (width!=null || !attrs.isEmpty()) column(i,width==null ? 0 : width,attrs);
+                }
                 emit("</cols>");
             }
             emit("<sheetData>");
+            if (titles!=null) {
+                emit(titles);
+                titles=null;
+            }
+        }
+
+        private void column(int i,double width,String attrs) {
+            emit("<col min='"+i+"' max='"+i+"'"
+                +(width==0 ? "" : " width='"+width+"' customWidth='1'")
+                +(hiddenColumns.contains(i) && !attrs.contains(" hidden=") ? " hidden='1'" : "")+attrs+"/>");
         }
 
         @Override void cell(int row, int col, Object value, Map<String,String> style, int id) {
@@ -142,13 +170,29 @@ public final class XlsxWriter extends WorkbookWriter {
             prefix.setLength(0);
             prefix.append("<row r='").append(index + 1).append("'");
             if (height != 0) prefix.append(" ht='").append(height).append("' customHeight='1'");
-            emit(prefix.append('>'));
-            emit(cells);
-            emit("</row>");
+            if (rowOutline!=null) {
+                lastWritten=index+1;
+                prefix.append(rowOutline.at(lastWritten));
+            }
+            prefix.append('>');
+            if (waitingForHeader) {
+                if (titles==null) titles=new StringBuilder();
+                SheetWeaveException.check((long)titles.length()+prefix.length()+cells.length()+6<=1048576,
+                    "Title prefix too large for freezeHeader. Use freeze(columns,rows)");
+                titles.append(prefix).append(cells).append("</row>");
+            } else {
+                emit(prefix);
+                emit(cells);
+                emit("</row>");
+            }
             cells.setLength(0);
         }
 
         @Override void finish(int mergeCount, Map<String,Range> ignored) {
+            if (rowOutline!=null && lastWritten>0 && lastWritten<TableLayout.MAX_ROWS) {
+                String marker=rowOutline.at(lastWritten+1);
+                if (marker.contains(" collapsed=")) emit("<row r='"+(lastWritten+1)+"'"+marker+"/>");
+            }
             emit("</sheetData>");
             if (protectedSheet) {
                 emit("<sheetProtection sheet='1' objects='1' scenarios='1' autoFilter='"

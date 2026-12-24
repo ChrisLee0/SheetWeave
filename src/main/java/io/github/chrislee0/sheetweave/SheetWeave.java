@@ -27,20 +27,20 @@ public final class SheetWeave {
         });
     }
 
-    @SafeVarargs public static <T> SheetSpec pagedSheet(String name, int limit, Iterable<T> rows, Field<T>... fields) {
+    @SafeVarargs public static <T> PagedSheet<T> pagedSheet(String name, int limit, Iterable<T> rows, Field<T>... fields) {
         return pagedSheet(name,limit,rows,(FieldSpec<T>[]) fields);
     }
-    @SafeVarargs public static <T> SheetSpec pagedSheet(String name, int limit, Iterator<T> rows, FieldSpec<T>... fields) {
+    @SafeVarargs public static <T> PagedSheet<T> pagedSheet(String name, int limit, Iterator<T> rows, FieldSpec<T>... fields) {
         Objects.requireNonNull(rows);
         return pagedSheet(name,limit,once(() -> rows),fields);
     }
     /** The caller closes the stream after write, including on failure. */
-    @SafeVarargs public static <T> SheetSpec pagedSheet(String name, int limit, Stream<T> rows, FieldSpec<T>... fields) {
+    @SafeVarargs public static <T> PagedSheet<T> pagedSheet(String name, int limit, Stream<T> rows, FieldSpec<T>... fields) {
         return pagedSheet(name,limit,once(rows::iterator),fields);
     }
-    @SafeVarargs public static <T> SheetSpec pagedSheet(String name, int limit, Iterable<T> rows, FieldSpec<T>... fields) {
+    @SafeVarargs public static <T> PagedSheet<T> pagedSheet(String name, int limit, Iterable<T> rows, FieldSpec<T>... fields) {
         Details<T> layout = layout(fields);
-        return new SheetSpec(name, (book, setup) -> book.details(name, layout, rows, limit, setup));
+        return new PagedSheet<>(name, layout, rows, limit);
     }
 
     public static Cell cell(Object value) { return Cell.of(value); }
@@ -93,20 +93,20 @@ public final class SheetWeave {
         for (FieldSpec<T> f : fields) f.addTo(layout);
         return layout;
     }
-    @SafeVarargs public static <T> RowBlock dataTable(Iterable<T> source, Field<T>... fields) {
+    @SafeVarargs public static <T> DataTable<T> dataTable(Iterable<T> source, Field<T>... fields) {
         return layout(fields).rows(source);
     }
-    @SafeVarargs public static <T> RowBlock dataTable(Iterator<T> source, Field<T>... fields) {
+    @SafeVarargs public static <T> DataTable<T> dataTable(Iterator<T> source, Field<T>... fields) {
         return dataTable(source,(FieldSpec<T>[]) fields);
     }
-    @SafeVarargs public static <T> RowBlock dataTable(Iterable<T> source, FieldSpec<T>... fields) {
+    @SafeVarargs public static <T> DataTable<T> dataTable(Iterable<T> source, FieldSpec<T>... fields) {
         return layout(fields).rows(source);
     }
-    @SafeVarargs public static <T> RowBlock dataTable(Iterator<T> source, FieldSpec<T>... fields) {
+    @SafeVarargs public static <T> DataTable<T> dataTable(Iterator<T> source, FieldSpec<T>... fields) {
         Objects.requireNonNull(source);
         return dataTable(once(() -> source),fields);
     }
-    @SafeVarargs public static <T> RowBlock dataTable(Stream<T> source, FieldSpec<T>... fields) {
+    @SafeVarargs public static <T> DataTable<T> dataTable(Stream<T> source, FieldSpec<T>... fields) {
         return dataTable(once(source::iterator),fields);
     }
 

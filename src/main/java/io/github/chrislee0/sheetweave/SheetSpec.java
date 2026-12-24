@@ -4,15 +4,30 @@ import java.util.*;
 import java.util.function.*;
 
 /** View settings are applied before width resolution and source iteration. */
-public final class SheetSpec {
+public class SheetSpec {
     private final BiConsumer<WorkbookWriter,Consumer<Sheet>> render;
-    private Consumer<Sheet> setup = s -> {};
+    private final SheetSpec root;
+    private final List<Consumer<Sheet>> setup;
+    SheetSpec(SheetSpec owner) {
+        root=owner.root;
+        setup=root.setup;
+        render=root.render;
+    }
     SheetSpec(String name, BiConsumer<WorkbookWriter,Consumer<Sheet>> render) {
         WorkbookWriter.validateSheetName(name);
         this.render = render;
+        root=this;
+        setup=new ArrayList<>();
     }
-    void render(WorkbookWriter book) { render.accept(book, setup); }
-    public SheetSpec configure(Consumer<Sheet> action) { setup = setup.andThen(action); return this; }
+    void render(WorkbookWriter book) {
+        render.accept(book,s -> {
+            for (Consumer<Sheet> action:setup) action.accept(s);
+        });
+    }
+    public SheetSpec configure(Consumer<Sheet> action) {
+        setup.add(Objects.requireNonNull(action));
+        return this;
+    }
     /** Repeat before each physical sheet's content. Reserve room for these rows in the page size. */
     public SheetSpec pageHeader(RowBlock... rows) {
         RowBlock block = RowBlock.stack(rows);
@@ -22,6 +37,31 @@ public final class SheetSpec {
     public SheetSpec pageFooter(RowBlock... rows) {
         RowBlock block = RowBlock.stack(rows);
         return configure(s -> s.pageFooter=block);
+    }
+    public ColumnSelection columns(int first,int last) {
+        if (first<1 || first>last || last>TableLayout.MAX_COLUMNS)
+            throw new IllegalArgumentException("Invalid column range");
+        return new ColumnSelection(root,first,last,null);
+    }
+    public ColumnSelection columns(String... ids) {
+        if (ids.length==0) throw new IllegalArgumentException("Missing field ID");
+        for (String id:ids) if (id.trim().isEmpty()) throw new IllegalArgumentException("Empty field ID");
+        return new ColumnSelection(root,0,0,ids.clone());
+    }
+    public SheetSpec freezeHeader() { return freezeHeader(0); }
+    public SheetSpec freezeHeader(int columns) { return configure(s -> s.freezeHeader(columns)); }
+    public SheetSpec autoFilter() { return configure(Sheet::filterDetails); }
+    public SheetSpec autoHeight() { return configure(Sheet::autoHeight); }
+    public SheetSpec zoom(int percent) { return configure(s -> s.zoom(percent)); }
+    public SheetSpec focus(String address) { return configure(s -> s.focus(address)); }
+    public SheetSpec tabColor(String color) { return configure(s -> s.tabColor(color)); }
+    public SheetSpec groupColumns(int first,int last) { return groupColumns(first,last,false); }
+    public SheetSpec groupColumns(int first,int last,boolean collapsed) {
+        return configure(s -> s.groupColumns(first,last,collapsed));
+    }
+    public SheetSpec groupRows(int first,int last) { return groupRows(first,last,false); }
+    public SheetSpec groupRows(int first,int last,boolean collapsed) {
+        return configure(s -> s.groupRows(first,last,collapsed));
     }
     public SheetSpec freeze(int cols, int rows) { return configure(s -> s.freeze(cols,rows)); }
     public SheetSpec filter(int row) { return configure(s -> s.autoFilter(row)); }

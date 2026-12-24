@@ -43,8 +43,8 @@ Iterable<Integer> ids = () -> java.util.stream.IntStream.range(0, 2000001).itera
 java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
 ExportStats result = workbook(pagedSheet("明细", 1000000, ids,
         field("ID", (Integer i) -> i).width(16),
-        field("名称", (Integer i) -> "项目 " + i).autoWidth(100, 12, 32))
-        .freeze(0,1).filter(1))
+        field("名称", (Integer i) -> "项目 " + i).width(24))
+        .freezeHeader().autoFilter())
     .cancellationCheck(() -> {
         if (stop.get()) throw new java.util.concurrent.CancellationException();
     }).write(Paths.get("target/data.xlsx"));
@@ -75,7 +75,7 @@ try (java.util.stream.Stream<Integer> source =
 
 ## 主题和分页组件
 
-面向办公软件阅读的报表优先使用 XLSX。[ThemeReport](examples/ThemeReport.java) 演示跨报表复用主题、单表覆盖、采样列宽和隐藏列。
+面向办公软件阅读的报表优先使用 XLSX。[ThemeReport](examples/ThemeReport.java) 演示跨报表复用主题、单表覆盖、固定列宽和隐藏列。
 
 ```java
 Theme company = theme()
@@ -86,11 +86,31 @@ Theme company = theme()
 workbook(pagedSheet("Sales", 1_000_000, java.util.Arrays.asList(1, 2, 3),
     field("Amount", (Integer n) -> n * 12.5).role("amount").width(16))
     .pageHeader(component("title", ctx -> row("Sales / " + ctx.page)))
-    .freeze(0, 2).filter(2))
+    .freezeHeader().autoFilter())
     .theme(company).measure().write(java.nio.file.Paths.get("sales.xlsx"));
 ```
 
 通过[调试事件和阶段统计](docs/API.zh-CN.md)排查布局和性能问题。[JDBC 示例](examples/JdbcStreamingReport.java) 逐行读取游标。敏感列请用 `whenField` 从源头排除，隐藏列仍然包含原始数据。
+
+## 便于阅读的 XLSX 报表
+
+[OfficeReport.java](examples/OfficeReport.java) 演示目录链接、列分组、动态表头位置、备注换行和整行高亮。下面的示例在每张表使用相同的固定列宽。将采样预算设为 0 后，仍然请求采样的表会在打开数据源前报错。
+
+```java
+Style warning = style().background("#FFE6CE");
+workbook(pagedSheet("Orders", 1_000_000, java.util.Arrays.asList(1, 2, 3),
+    field("Order", Integer::intValue).width(14),
+    field("Net", (Integer n) -> n * 120).id("net"),
+    field("Tax", (Integer n) -> n * 12).id("tax"))
+    .striped().rowStyleWhen(n -> n == 2, warning)
+    .pageHeader(row("Order review"), row("Amounts in USD"))
+    .columns("net", "tax").width(18).right().style(style().decimal(2)).end()
+    .freezeHeader(1).autoFilter().zoom(90).focus("B4"))
+    .contentsSheet("Overview").compressionLevel(3).sampleMemoryLimitMB(0)
+    .write(java.nio.file.Paths.get("orders.xlsx"));
+```
+
+升级后请重新编译调用方。`dataTable` 和 `pagedSheet` 现在分别返回 DataTable 和 PagedSheet。先设置行级规则，再设置通用组件和工作表属性。详见[中文 API](docs/API.zh-CN.md)。
 
 ## 迁移
 

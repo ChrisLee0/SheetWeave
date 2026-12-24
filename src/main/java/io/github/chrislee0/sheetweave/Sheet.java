@@ -23,7 +23,77 @@ public final class Sheet {
     private final Map<Integer,Boolean> visibilityByColumn = new HashMap<>();
     final Map<String,Boolean> visibilityById = new HashMap<>();
     private final Set<Integer> explicitVisibility = new HashSet<>();
-    private int defaultHeight;
+    private int defaultHeight, measuredHeight;
+    private boolean measureHeight, filterTable, foundHeader;
+
+    private void beforeRows() {
+        ensureOpen();
+        check(index<0 && !started,"Configure the sheet before writing rows");
+    }
+    public Sheet zoom(int percent) {
+        beforeRows();
+        check(percent>=10 && percent<=400,"Zoom must be 10..400");
+        data.zoom=percent;
+        return this;
+    }
+    public Sheet tabColor(String color) {
+        beforeRows();
+        data.tabColor=Colors.hex(color);
+        return this;
+    }
+    public Sheet focus(String address) {
+        beforeRows();
+        check(!address.contains(":"),"Expected a single focus cell");
+        data.focus=Range.parse(address);
+        return this;
+    }
+    public Sheet groupColumns(int first,int last) { return groupColumns(first,last,false); }
+    public Sheet groupColumns(int first,int last,boolean collapsed) {
+        beforeRows();
+        if (data.columnOutline==null) data.columnOutline=new Outline();
+        data.columnOutline.add(first,last,collapsed,MAX_COLUMNS);
+        return this;
+    }
+    public Sheet groupRows(int first,int last) { return groupRows(first,last,false); }
+    public Sheet groupRows(int first,int last,boolean collapsed) {
+        beforeRows();
+        if (data.rowOutline==null) data.rowOutline=new Outline();
+        data.rowOutline.add(first,last,collapsed,MAX_ROWS);
+        return this;
+    }
+    public Sheet autoHeight() {
+        beforeRows();
+        measureHeight=true;
+        return this;
+    }
+    public Sheet freezeHeader() { return freezeHeader(0); }
+    public Sheet freezeHeader(int columns) {
+        beforeRows();
+        check(columns>=0 && columns<MAX_COLUMNS && y==0,"Invalid or conflicting freeze");
+        x=columns;
+        data.waitingForHeader=true;
+        return this;
+    }
+    public Sheet filterDetails() {
+        beforeRows();
+        filter(null,-1);
+        filterTable=true;
+        return this;
+    }
+
+    boolean detailHeader(int row) {
+        if (foundHeader) return false;
+        foundHeader=true;
+        if (data.waitingForHeader) {
+            check(row+1<MAX_ROWS,"No rows below frozen header");
+            y=row+1;
+            data.waitingForHeader=false;
+        }
+        return filterTable;
+    }
+    void detailRange(int header,int end,int column,int count) {
+        data.filter=Range.parse(SheetData.ref(header,column)+":"+SheetData.ref(end,column+count-1));
+    }
 
     public Sheet hideColumns(int first, int last, boolean hidden) {
         ensureOpen();
@@ -242,6 +312,7 @@ public final class Sheet {
     public Sheet freeze(int cols, int rows) {
         ensureOpen();
         check(index<0 && cols>=0 && cols<MAX_COLUMNS && rows>=0 && rows<MAX_ROWS,"Invalid or late freeze");
+        check(!data.waitingForHeader,"Conflicting freeze settings");
         x=cols; y=rows;
         return this;
     }
@@ -281,7 +352,9 @@ public final class Sheet {
     }
 
     void explicitWidth(int column,double raw) {
-        headerWidth(column,raw);
+        check(!started,"Late column width");
+        if (explicitWidths.contains(column)) columns.put(column,raw);
+        else headerWidth(column,raw);
         explicitWidths.add(column);
     }
 
@@ -327,8 +400,9 @@ public final class Sheet {
                 columns.putIfAbsent(column,0d);
             }
         });
+        if (data.columnOutline!=null) data.columnOutline.prepare();
         data.start(gridlines, x, y, columns);
-        if (book.trace==null) columns.clear();
+        if (book.trace==null && !measureHeight) columns.clear();
     }
 
     // Only retain spans that still need perimeter cells in later rows.
@@ -368,10 +442,12 @@ public final class Sheet {
 
     private void flushRow() {
         if (index<0) return;
-        start();
+        if (data.rowOutline!=null && data.rowOutline.maxLevel==0) data.rowOutline.prepare();
+        if (!data.waitingForHeader) start();
         framesBefore(MAX_COLUMNS);
         nextFrame=0;
-        data.row(index, height == 0 ? defaultHeight : height);
+        data.row(index, height == 0 ? Math.max(measuredHeight,defaultHeight) : height);
+        measuredHeight=0;
         book.rowWritten();
         height=0;
     }
@@ -394,7 +470,7 @@ public final class Sheet {
             return;
         }
         // A merged page title or totals row must not expand the inferred filter.
-        RowBlock content = data.filterEnabled && data.filter==null ? filteredBody(body) : body;
+        RowBlock content = !filterTable && data.filterEnabled && data.filter==null ? filteredBody(body) : body;
         if (pageHeader==null) blocks(content,pageFooter);
         else if (pageFooter==null) blocks(pageHeader,content);
         else blocks(pageHeader,content,pageFooter);
@@ -471,7 +547,7 @@ public final class Sheet {
         if (index != r) advance(r);
         if (value instanceof Cell) {
             Cell cell = (Cell)value;
-            if (cell.target != null) {
+            if (cell.target() != null) {
                 appendCell(c,value,style.base,1,1);
                 return;
             }
@@ -484,7 +560,40 @@ public final class Sheet {
     private void preparedCellValue(int r,int c,Object value,SheetData.Prepared style) {
         if (!frames.isEmpty()) framesBefore(c);
         book.cellCount++;
+        if (measureHeight) measure(c,1,value,style.base);
         data.append(r,c,value,style.base,style);
+    }
+
+    // Only inspect explicitly wrapped text on sheets opting into height measurement.
+    private void measure(int column,int span,Object value,Map<String,String> style) {
+        if (!(value instanceof CharSequence) || !"true".equals(style.get("-excel-wrap-text"))) return;
+        CharSequence text=(CharSequence)value;
+        if (text.length()==0) return;
+        double chars=0;
+        for (int i=column+1;i<=column+span;i++) {
+            if (isHidden(i)) continue;
+            double raw=resolvedWidth(i);
+            chars+=raw==0 ? 8.43 : Math.max(1,raw-5d/7);
+        }
+        if (chars==0) return;
+        double size=Double.parseDouble(Styles.fontSize(style.getOrDefault("font-size","11pt")));
+        int capacity=Math.max(1,(int)(chars*11/size));
+        int lines=1,used=0;
+        for (int i=0;i<text.length();i++) {
+            char ch=text.charAt(i);
+            if (ch=='\r' || ch=='\n') {
+                if (ch=='\r' && i+1<text.length() && text.charAt(i+1)=='\n') i++;
+                used=0;
+                lines++;
+            } else {
+                if (Character.isHighSurrogate(ch) && i+1<text.length()
+                    && Character.isLowSurrogate(text.charAt(i+1))) i++;
+                int width=ch<256 ? 1 : 2;
+                if (used>0 && used+width>capacity) { lines++; used=0; }
+                used+=width;
+            }
+        }
+        measuredHeight=Math.max(measuredHeight,Math.min(409,(int)Math.ceil(lines*1.4*size)));
     }
 
     private void appendCell(int c, Object v, Map<String,String> style, int rows, int cols) {
@@ -494,13 +603,14 @@ public final class Sheet {
         if (v instanceof Cell) {
             Cell cell = (Cell) v;
             style = cell.merge(style,theme);
-            target=cell.target;
+            target=cell.target();
             if (target!=null) {
                 if (data.links==null) data.links=new NativeLinks();
                 data.links.checkRoom();
             }
             v = cell.value;
         }
+        if (measureHeight && rows==1) measure(c,cols,v,style);
         framesBefore(c);
         if (rows == 1 && cols == 1) {
             data.append(r, c, v, style);
@@ -526,6 +636,8 @@ public final class Sheet {
         if (finished) return;
         finished = true;
         try (SheetData sink = data) {
+            check(!data.waitingForHeader && (!filterTable || foundHeader),
+                "freezeHeader and automatic filtering require a detail table");
             if (index < 0) start();
             else flushRow();
             while (!frames.isEmpty()) { index++; flushRow(); }

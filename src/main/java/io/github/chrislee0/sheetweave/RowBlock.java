@@ -4,7 +4,7 @@ import java.util.*;
 import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
 /** Composable row sequence. Sampled tables read a bounded prefix at preparation. */
-public final class RowBlock {
+public class RowBlock {
     private final RowFlow.Plan plan;
 
     private final RowFlow.Plan source;

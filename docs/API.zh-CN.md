@@ -35,9 +35,9 @@ public static final Style HEADER = BASE.derive().bold().center()
 | `pagedSheet(name, rowsPerSheet, iterable, fields...)` | 单次遍历，自动换表并重建表头。页满后没有多余空表，空数据仍输出表头。 |
 | `Details.create()` | 可配置隔行色、边框、下拉框和表头颜色。`export`、`book.details` 支持分页，`sheet.details` 在当前表追加。 |
 
-`field(...).id("owner")` 设置稳定且唯一的字段标识。字段可用 `width(35)` 或 `autoWidth(100,12,45)`。自动宽度按表头和前 100 行估算，最小 12、最大 45，非拉丁文字与格式化后的宽度为近似值。每表最多采样 10,000 行、250,000 个单元格，缓存已提取的值且不会重新调用 getter。采样会在布局阶段打开数据源，返回值应保持稳定。
+`field(...).id("owner")` 设置稳定且唯一的字段标识。字段可用 `width(35)` 或 `autoWidth(100,12,45)`。自动宽度按表头和前 100 行估算，最小 12、最大 45，非拉丁文字按近似值计算，数字格式不参与估算。每表最多采样 10,000 行、250,000 个单元格，缓存已提取的值且不会重新调用 getter。采样会在布局阶段打开数据源，返回值应保持稳定。
 
-`sheet(...).width("owner",35)` 按 ID 覆盖列宽，`widths(1,4,18)` 指定 A 到 D 列。多个表格共用物理列，冲突会报错。默认宽度按 Calibri 11、96 dpi 的显示字符数向上取整，文件原始宽度不能超过 255。底层支持 `widthPixels` 和 `widthRaw`。
+`sheet(...).width("owner",35)` 按 ID 覆盖列宽，`widths(1,4,18)` 指定 A 到 D 列。未指定物理列宽时，多个表格共用同一列的宽度必须一致。默认宽度按 Calibri 11、96 dpi 的显示字符数向上取整，文件原始宽度不能超过 255。底层支持 `widthPixels` 和 `widthRaw`。
 
 ## 流式生成带样式的明细表
 
@@ -71,7 +71,7 @@ try (java.util.stream.Stream<Integer> source =
 - `compose(a,b)`、`a.derive(b,c)`、`cell(value).style(a,b)` 按从左到右逐属性覆盖，显式 false 生效。使用 `row(...).style(a,b)` 或 `table(...).bodyStyle(a)` 设置默认值，单元格样式最后生效。手写的表头行用 `row(...).style(HEADER)`，`headerStyle` 专门作用于自动生成的明细表头。
 - `fields(a,b).width(18).style(BASE,MONEY).headerStyle(HEADER)` 提供组默认值，单列显式宽度和自动宽度优先。动态列使用 `fields(months, m -> field(m.getName(), (Order r) -> r.amount(m)))`。列定义只展开一次。可传入空组，但最终表格至少要有一列。
 - `columnStyle(3,14,MONEY)` 按从 1 开始的物理列范围设置，包括两端，也适用于普通函数式数据行。`columnStyle(ids("start","end"), DATE)` 按明细字段的精确 ID 设置。未匹配的 ID 不生效。普通行自身样式优先于列范围。
-- 明细正文优先级由低到高为 INI、工作簿主题、工作表与组件正文、列组、物理列范围、字段 ID、单列、隔行颜色、条件样式、内联单元格。表头单独按默认粗体、工作表、组件、列组、字段和内联样式合并。
+- 明细正文优先级由低到高为 INI、工作簿主题、工作表与组件正文、列组、物理列范围、字段 ID、单列、隔行颜色、行级规则、字段条件规则、内联单元格。表头单独按默认粗体、工作表、组件、列组、字段和内联样式合并。
 - `styleWhen(predicate, a,b)` 和 `styleBy(record -> ...)` 在生成时按声明顺序执行，后者返回 null 时保留之前的样式。采样数据不会重复调用。优先返回共享常量。需要在用户修改 Excel 后重算显示时用 `conditionalFormat`。
 - Field 和 Style 均支持 `date()`、`dateTime()`、`decimal(2)`、`percent(1)`。Style 还支持 `indent(2)`、`top()`、`verticalCenter()`、`bottom()`、`borderBottom("#17365D")` 及其他三个方向。单边颜色优先于通用颜色。
 
@@ -87,6 +87,28 @@ try (java.util.stream.Stream<Integer> source =
 
 - `debug(System.out::println)` 同步输出列位置、组件包围区域、整份工作簿未命中的 INI 配置和可确定的错误位置。命中后被覆盖的规则算已使用。布局和采样阶段可能还没有行号。事件省略单元格值，表名和字段 ID 等元数据仍可能敏感。用户 getter 抛出的原始异常会继续向外传递。
 - `measure()` 开启 `ExportStats.phases`。layout 统计打开行块和采样，rows 统计初始化和逐行写入，finalizing 统计关闭工作簿。后续文件发布、传输和加密收尾不计入。每阶段提供 `elapsedNanos`、`samples` 和 `sampledPeakHeapBytes`。阶段切换、统计快照和每 1,024 行采样一次，覆盖整个 JVM，可能漏掉瞬时峰值。`styleCacheHits`、`styleCacheMisses` 统计样式叠加缓存。默认关闭统计。
+
+## XLSX 阅读和导航
+
+完整示例见 [OfficeReport.java](../examples/OfficeReport.java)。升级后请重新编译调用方。`dataTable`、`Details.rows` 现在返回 `DataTable<T>`，`pagedSheet` 返回 `PagedSheet<T>`。仍可赋值给 RowBlock 和 SheetSpec，已有编译产物需要重新构建。
+
+### 整行和批量列设置
+
+- 先设置 `striped()` 或 `striped(奇数行颜色,偶数行颜色)`、`rowStyleWhen(条件,样式...)`、`rowStyleBy(记录 -> 样式)`，再调用通用组件或工作表方法。每条规则对每条记录按声明顺序执行一次，返回 null 时沿用之前的样式。每张表从奇数行底色开始。DataTable 返回新对象，PagedSheet 和 Details 在原对象上设置。Details 自定义底色用 `backgrounds(odd,even)`。
+- `columns("net","tax").width(18).style(MONEY).right().end()` 精确匹配字段 ID。`columns(3,14).format("0.00").wrap().visible()` 选择从 1 开始且含两端的物理列。还支持 `left()`、`center()`、`hidden()`、`hidden(boolean)`。可继续选列，也可用 `end()` 返回工作表。ID 样式应用于明细正文，物理列样式也覆盖普通函数式行。
+- 列宽和显隐优先级从高到低为物理列范围、字段 ID、单列、列组、INI。重复设置同一物理列时后者生效。指定物理列或 ID 固定宽度后，该列的旧采样设置失效。跨页统一使用固定宽度，日期和金额请按格式化后的最长显示值预留空间。
+
+### 阅读操作
+
+- `freezeHeader()` 冻结到首个自动生成的明细表头，`freezeHeader(1)` 同时冻结首列。SheetSpec 的 `autoFilter()` 仅筛选首个明细表，支持动态标题、页尾和横向布局。底层对应 `Sheet.filterDetails()`。手写表头用 `freeze(列数,行数)` 和 `filter(表头行号)`。智能冻结会暂存表头之前的标题区域，上限为 1,048,576 个 XML 字符或 2 MiB 二进制记录。超长前言请显式指定冻结行数。
+- `autoHeight()` 仅在写当前行时，根据固定列宽、换行符和字号估算已开启换行的纯文本行高，最高 409 磅。显式行高优先。富文本、纵向合并和精确字体度量不在估算范围内。列宽保持不变。
+- `zoom(90)` 接受 10 到 400 的百分比，`focus("B4")` 选中并定位单元格，`tabColor("#167C80")` 设置标签颜色。`groupRows(4,8)`、`groupColumns(3,5,true)` 按物理行列分组，第三个参数为 true 时默认折叠。最多七层，折叠范围之后需留一行或一列用于折叠标记。隐藏和折叠都保留原始数据。
+- `workbook(...).contentsSheet("目录")` 在全部可见分页写完后追加带链接的目录页。无参时名称为 Contents，必须与其他表名不同。未显式激活其他表时默认打开目录。每张可见表占一个原生链接，跳过隐藏表及校验辅助表。
+- **XLSB** 支持整行样式、批量列设置、智能冻结和筛选、行高估算、缩放与目录链接。标签色、定位、分组折叠仅在 XLSX 生效。
+
+### 导出成本控制
+
+`compressionLevel(0..9)` 控制 ZIP 压缩级别，0 表示不压缩，默认沿用 JDK 设置。固定宽度大报表可用 `sampleMemoryLimitMB(0)` 拒绝仍生效的旧采样配置。正数按 MiB 约束同时打开的表格样本估算量，计入行、单元格与文本长度，回放结束后归还预算。JVM 自身开销、调用方数据、数据库驱动、样式和输出缓冲不计入。超过预算会停止导出，要求文件完整时使用路径输出。
 
 ## INI 列配置
 

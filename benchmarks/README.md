@@ -96,3 +96,18 @@ java -Xmx32m -cp target/classes:target/bench ShutdownBenchmark
 ```
 
 [ShutdownBenchmark](ShutdownBenchmark.java) uses a simulated forward-only JDBC cursor. A blocked read prevents a 1 ms shutdown deadline from succeeding. Dispatching cancellation on a separate executor with 50 ms simulated delay took 54 ms through cleanup in one run. Measure against the actual driver, database and network before setting a deployment timeout.
+
+## Fixed-width mixed data
+
+[MixedBenchmark.java](MixedBenchmark.java) generates IDs, bilingual text including long notes, dates, numbers, percentages and nulls across 42 fields. It uses alternating backgrounds and a row predicate, verifies callback counts and page boundaries and disables sampling. The output is counted and discarded. The benchmark includes ZIP encoding and synthetic input generation. It excludes SQL Server, disk, network and workbook opening time.
+
+```sh
+mkdir -p target/bench
+javac -encoding UTF-8 -cp target/classes -d target/bench benchmarks/MixedBenchmark.java
+java -Xmx32m -cp target/classes:target/bench MixedBenchmark 12000000 1
+java -Xmx32m -cp target/classes:target/bench MixedBenchmark 100000 3 3
+```
+
+On Zulu 8u442 one 12,000,000-row run at level 1 wrote 12 sheets, 18 styles and 2,966,400,069 bytes in 91,841 ms. Peak sampled JVM heap in the rows phase was 12,290,864 bytes. Three concurrent level 3 jobs with 100,000 rows each took 1,719 to 1,793 ms per job in a single JVM. These are workload-specific observations. Run representative tests with the intended driver and output destination.
+
+After moving optional cell metadata out of the common path, StyleBenchmark measured 16, 56 and 81 allocated bytes per cell respectively for the three variants on this JVM. A separate 1,000,001-row, 15-column XLSX stream took 8,056 ms with the default compression level.

@@ -9,6 +9,7 @@ import static io.github.chrislee0.sheetweave.CellXml.escape;
 public final class RichText {
     private final List<Run> runs = new ArrayList<>();
     private int length;
+    int length() { return length; }
     private RichText() {}
     public static RichText create() { return new RichText(); }
 

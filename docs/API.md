@@ -34,7 +34,7 @@ Statically import `SheetWeave.style`. The optional `derive()` returns the immuta
 | `pagedSheet(name, rowsPerSheet, iterable, fields...)` | Reuses one iterator. Appends a page suffix and repeats setup. No trailing blank sheet at an exact boundary. Empty input writes a header. |
 | `Details.create()` | Fluent alternative for bands, borders, dropdowns and header colors. `export` and `book.details` paginate. `sheet.details` stays on the current sheet. |
 
-Use unique `field(...).id("owner")` for stable identity. A field width uses displayed characters. `autoWidth(sampleRows,min,max)` estimates from the header and first values before output. It counts non-Latin code units approximately and ignores number-format rendering. At most 10,000 sampled rows and 250,000 sampled cells per table. Sampling opens the source during layout and retains extracted values, so return stable values. Fixed layouts open on demand. Use `sheet(...).width("owner",35)` for ID overrides or `.widths(1,4,18)` for a physical range. Explicit physical widths must agree across tables. Direct `Sheet.widthPixels` and `widthRaw` use pixels and file units. Character widths round up under Calibri 11 at 96 dpi, subject to the Excel raw limit of 255.
+Use unique `field(...).id("owner")` for stable identity. A field width uses displayed characters. `autoWidth(sampleRows,min,max)` estimates from the header and first values before output. It counts non-Latin code units approximately and ignores number-format rendering. At most 10,000 sampled rows and 250,000 sampled cells per table. Sampling opens the source during layout and retains extracted values, so return stable values. Fixed layouts open on demand. Use `sheet(...).width("owner",35)` for ID overrides or `.widths(1,4,18)` for a physical range. Without a physical override, tables sharing a column must agree on its width. Direct `Sheet.widthPixels` and `widthRaw` use pixels and file units. Character widths round up under Calibri 11 at 96 dpi, subject to the Excel raw limit of 255.
 
 ## Stream styled tables
 
@@ -68,7 +68,7 @@ try (java.util.stream.Stream<Integer> source =
 - `compose(a,b)`, `a.derive(b,c)` and `cell(value).style(a,b)` overlay properties from left to right, including explicit false. Use `row(...).style(a,b)` or `table(...).bodyStyle(a)` for defaults. Inline cells win. Use `row(...).style(HEADER)` for a manual heading. `headerStyle` targets generated detail headers.
 - `fields(a,b).width(18).style(BASE,MONEY).headerStyle(HEADER)` supplies defaults. Individual fixed and sampled widths win. Generate columns with `fields(months, m -> field(m.getName(), (Order r) -> r.amount(m)))`. Column metadata expands once. Empty groups are allowed if the final table has columns.
 - `columnStyle(3,14,MONEY)` uses a one-based inclusive physical range and also applies to ordinary functional rows. `columnStyle(ids("start","end"), DATE)` matches exact detail field IDs. Unmatched IDs have no effect. A manual row style overrides the physical range.
-- Detail body precedence runs from INI through workbook theme, sheet and block body defaults, group, physical range, field ID, individual field, band colors, dynamic rules and inline cell. Headings resolve separately from default bold through sheet, block, group, field and inline settings.
+- Detail body precedence runs from INI through workbook theme, sheet and block body defaults, group, physical range, field ID, individual field, band colors, row rules, individual field rules and inline cell. Headings resolve separately from default bold through sheet, block, group, field and inline settings.
 - `styleWhen(predicate, a,b)` and `styleBy(record -> ...)` run in declaration order during export. A null selection keeps existing styles. Sampling never repeats a callback. Return reusable constants. For rules that recalculate after spreadsheet edits use `conditionalFormat`.
 - Both Field and Style offer `date()`, `dateTime()`, `decimal(2)` and `percent(1)`. Style also offers `indent(2)`, `top()`, `verticalCenter()`, `bottom()`, `borderBottom("#17365D")` and the other three sides. Side colors override a general border color.
 
@@ -84,6 +84,28 @@ Use `component("title", ctx -> row("Page " + ctx.page))` or `block.named("totals
 
 - `debug(System.out::println)` emits resolved column positions, component bounding ranges, unmatched INI entries across the workbook and error locations where available. A matched but overridden rule counts as used. Layout and sampling failures can precede a physical row. Events omit cell values but metadata such as field IDs may be sensitive. Callbacks are synchronous. User getter exceptions propagate unchanged.
 - `measure()` fills `ExportStats.phases` with cumulative `elapsedNanos`, `samples` and `sampledPeakHeapBytes`. The layout phase covers opening functional blocks and sampling. Rows includes setup and iteration. Finalizing covers closing the workbook package. Later transfer, publication and encryption work falls outside these timings. JVM heap samples at transitions, snapshots and every 1,024 rows include other jobs and can miss spikes. `styleCacheHits` and `styleCacheMisses` count prepared overlays. Measurements are disabled by default.
+
+## XLSX review workbooks
+
+See [OfficeReport.java](../examples/OfficeReport.java) for an executable example. Recompile downstream applications after this upgrade because the JVM return types of `dataTable`, `Details.rows` and `pagedSheet` have changed. The returned types remain assignable to RowBlock and SheetSpec.
+
+### Row and column rules
+
+- Apply `striped()` or `striped(odd,even)`, `rowStyleWhen(predicate, styles...)` and `rowStyleBy(item -> style)` before general block or sheet methods. Each selector runs once per record, in declaration order. Null leaves the current row unchanged. Each physical page starts on the odd band. DataTable returns a new plan. PagedSheet and Details are mutable builders. On Details use `backgrounds(odd,even)` for custom bands.
+- `columns("net","tax").width(18).style(MONEY).right().end()` matches exact field IDs. `columns(3,14).format("0.00").wrap().visible()` selects an inclusive one-based physical range. Also available are `left()`, `center()`, `hidden()` and `hidden(boolean)`. Chain another selection or call `end()` to return to the sheet. ID styles target detail bodies. Physical styles include functional rows.
+- For widths and visibility the physical range wins over ID, field, group and INI. The last repeated physical setting wins. A fixed range or ID suppresses that column's legacy sampling request. Specify fixed widths for consistent pages and size formatted numbers for the longest displayed value.
+
+### Reading and navigation
+
+- `freezeHeader()` freezes through the first generated detail heading. `freezeHeader(1)` also freezes column A. `autoFilter()` on SheetSpec applies to just that first detail table, even after dynamic title rows or inside a lane. The low-level matching method is `Sheet.filterDetails()`. A manual layout uses `freeze(columns,rows)` and `filter(headerRow)`. Smart freezing buffers the title prefix only, up to 1,048,576 XML characters or 2 MiB of binary records. For larger introductions specify the frozen row count.
+- `autoHeight()` estimates the height of explicitly wrapped plain text while writing the current row. It uses fixed column widths, line breaks and font size, capped at 409 pt. Explicit heights win. Exact font metrics, rich text and vertical merges are outside the estimate. It never changes column widths.
+- `zoom(90)` accepts 10 through 400 percent. `focus("B4")` selects and scrolls to a cell. `tabColor("#167C80")` colors a tab. `groupRows(4,8)` and `groupColumns(3,5,true)` use one-based physical ranges. A true third argument collapses the group. Up to seven levels are supported. A collapsed group needs a following row or column for its marker. Hidden and collapsed cells remain in the file.
+- `workbook(...).contentsSheet()` appends a linked **Contents** tab once all visible pages are known. Supply a unique name with `contentsSheet("Overview")`. It opens by default unless a sheet was marked active. Each visible worksheet uses one native link. Hidden and validation helper sheets are excluded.
+- **XLSB** supports row rules, column selections, automatic heading location, height estimation, zoom and contents links. Tab color, focus and outlines are XLSX-only and ignored by XLSB.
+
+### Export cost controls
+
+`compressionLevel(0..9)` sets the ZIP compression level, with 0 disabling compression. Omitting it keeps the JDK default. For fixed-width exports use `sampleMemoryLimitMB(0)` to reject active legacy samples. A positive setting limits estimated live sample storage across open tables in MiB. It charges row and cell overhead plus text length. JVM overhead, caller data, driver buffering, styles and destination buffers are outside this estimate. The budget is returned as each sample finishes replaying. Exceeding it aborts the export. Use staged path publication when partial output would be unacceptable.
 
 ## INI defaults
 

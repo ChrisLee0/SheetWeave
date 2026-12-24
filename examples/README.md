@@ -8,6 +8,7 @@ mkdir -p target/examples
 javac -encoding UTF-8 -cp target/classes -d target/examples examples/*.java
 export CLASSPATH=target/examples:target/classes
 java -Xmx32m StreamingStyleReport 1000001 XLSX
+java OfficeReport
 java ThemeReport
 java SharedStyleReport
 java ComponentReport
@@ -18,12 +19,12 @@ java -Xmx32m StreamingReport XLSB 5000 TEMP_FILE
 
 | Source | What to try |
 |---|---|
+| [OfficeReport](OfficeReport.java) | Open `target/office.xlsx` on Overview. Follow either page link. Expand the Net and Tax group, scroll past the title and filter Notes. |
 | [ThemeReport](ThemeReport.java) | Workbook and sheet themes, named components, [report.ini](report.ini), visibility, diagnostics and measurement |
 | [JdbcStreamingReport](JdbcStreamingReport.java) | Read a forward-only caller-owned query while keeping IDs as text |
-
 | [StreamingStyleReport](StreamingStyleReport.java) | Single-use Java stream, automatic rollover, generated months, grouped styles and conditional text |
 | [SharedStyleReport](SharedStyleReport.java) | Reuse [ReportStyles](ReportStyles.java) in XLSX and XLSB, with mixed fonts and physical widths |
-| [ComponentReport](ComponentReport.java) | A reusable title, a multiline header, [INI defaults](global.ini), bounded width sampling and a conditional footer. Pass an argument to show the footer. |
+| [ComponentReport](ComponentReport.java) | A reusable title, a multiline header, [INI defaults](global.ini), fixed widths and a conditional footer. Pass an argument to show the footer. |
 | [QuickStart](QuickStart.java) | Typed details, dates, amounts and formula links |
 | [HybridReport](HybridReport.java) | Summary, pagination and per-sheet setup |
 | [CellReport](CellReport.java) | Per-cell formatting, links and cached formulas |

@@ -24,3 +24,9 @@ Baseline [88a4eab](https://github.com/Doc-Weave-Kit/SheetWeave/commit/88a4eaba1e
 
 - [x] Multi-style composition, row and table scopes, grouped and generated fields, per-ID and range styles, conditional field styling and single-side borders.
 - [x] Single-use Iterator and Stream paging, bounded style caching, logical INI section inheritance and resource counts. See [the streaming example](examples/StreamingStyleReport.java).
+
+## Office-facing XLSX work
+
+- [x] Fixed-width column selections, row-level rules, alternate bands, dynamic freeze and filter placement, wrapped text height and linked contents.
+- [x] XLSX grouping, collapse, tab colors, selection and zoom. Verified the example through LibreOffice rendering and XLSX round-trip inspection.
+- [x] Compression controls, optional sampling guard, incremental cache eviction, smaller inline cells, 12 million synthetic rows and three concurrent exports. See [measurements](benchmarks/README.md).
