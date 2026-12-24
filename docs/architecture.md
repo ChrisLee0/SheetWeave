@@ -58,3 +58,7 @@ Run `mvn clean verify` and the [examples](../examples/README.md). Regression tes
 Formula links are serialized with the cell. `NativeLinks` replays a compressed log to write sheet records and external relationships. Native links are limited to 65,530 per sheet. Reuse `Dropdown` rules over ranges. `DropdownLists` deduplicates option sources and writes a veryHidden sheet when references are required.
 
 Heap use also depends on distinct styles, merges, rich strings, application data, driver buffering and concurrency. See the [benchmark and scale checks](../benchmarks/README.md) and [limits](API.md#limits).
+
+## Unit normalization
+
+Lengths converts absolute units. ColumnWidths resolves each fixed width before streaming. Styles normalizes fractional font sizes to twips so SpreadsheetML point values and BIFF12 font records agree. Rich text uses the same font conversion.

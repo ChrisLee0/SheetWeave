@@ -4,6 +4,16 @@
 
 Generate XLSX and XLSB on Java 8+ with the JDK alone. Compose reports using Java functions returning sheet and row components. The writer pulls records once and emits rows in order. Use `mvn clean install` to install `io.github.doc-weave-kit:sheetweave:0.1.0-SNAPSHOT` locally.
 
+## Share styles across reports
+
+Keep immutable constants in [ReportStyles.java](examples/ReportStyles.java). Use `cell(value).style(BASE)` or `field("Name", String::toString).headerStyle(HEADER).style(BASE).width("35mm")`. [SharedStyleReport.java](examples/SharedStyleReport.java) writes two independent files with these styles.
+
+```java
+public static final Style BASE = style().font("Arial").fontSize(11);
+public static final Style HEADER = BASE.derive().bold().center()
+    .background("#17365D").color("#FFFFFF");
+```
+
 ## A report in Java
 
 ```java

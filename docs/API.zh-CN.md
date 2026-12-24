@@ -4,6 +4,23 @@
 
 静态导入 `io.github.chrislee0.sheetweave.SheetWeave.*`。每次任务单独创建导出对象。构建器和写入器限单线程使用，不可变的 Style 与 ColumnProfile 可以复用。
 
+## 跨报表复用样式
+
+在 [ReportStyles.java](../examples/ReportStyles.java) 中定义不可变常量，使用 `cell(value).style(BASE)` 或 `field("Name", String::toString).headerStyle(HEADER).style(BASE).width("35mm")`。可运行 [SharedStyleReport.java](../examples/SharedStyleReport.java) 生成两份独立的报表。
+
+```java
+public static final Style BASE = style().font("Arial").fontSize(11);
+public static final Style HEADER = BASE.derive().bold().center()
+    .background("#17365D").color("#FFFFFF");
+```
+
+从 `SheetWeave` 静态导入 `style`。无参 `derive()` 返回不可变起点，可省略。带参 `derive(other)` 仅覆盖对方明确指定的属性。支持 `bold()`、`italic()`、`wrap()` 及布尔重载，还有 `noWrap()`、`left()`、`center()`、`right()`。在 Details 上，`headerStyle` 应用于全部表头，`style` 应用于最后声明列的正文。多线程仅共享样式常量，分别创建导出对象。
+
+- `font("Arial")` 引用阅读端字体。每段可单独设置字体，例如 `RichText.create().append("Name", BASE).append("姓名", BASE.font("Microsoft YaHei"))`。分段只取字体相关属性。Excel 文件不嵌入字体，也不存储按字符回退的候选列表。
+- `fontSize(11)` 默认磅，也可写 `fontSize("14px")`。支持 pt、px、mm、cm、in、pc，1in = 72pt = 96px = 6pc。字号限 1 到 409 磅，XLSX 和 XLSB 均四舍五入到 1/20 磅。
+- 固定列宽的数字或 `ch` 表示显示字符数，`raw` 表示 Excel 文件原始宽度。物理单位基于 Calibri 11、96 dpi 近似到最近的整像素，范围 1 到 1785 像素。支持 Field、Header.of、Details.column、SheetSpec.width/widths 和 `Sheet.width("12ch","2in")`。自动列宽的上下限仍按字符数。
+- INI 可写 `Owner = 35mm, font=Arial, font-size=10.5pt, left`。Java 的显式配置逐项覆盖 INI。
+
 ## 组合和布局
 
 | 接口 | 行为 |

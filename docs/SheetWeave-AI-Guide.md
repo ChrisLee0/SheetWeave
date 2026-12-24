@@ -8,3 +8,9 @@ Use the [current API](API.md) and compile against this checkout. The artifact st
 4. Trusted calculations use Cell.formula. External values remain literal. Prefer range validation over per-row rules. Restrict editable fields through sheet protection. Keep file-open passwords separate.
 5. Supply only a Runnable via cancellationCheck. Callers own interruption, state and thrown exceptions. Run exports on a managed executor, bound shutdown and never close a caller's stream. See [ManagedExports](../examples/ManagedExports.java).
 6. Write paths or streams for large jobs. Test XLSX and XLSB independently, including empty input, exact boundaries, cancellation, staging cleanup and reader compatibility. Large direct XLSB streams may need declared dimensions.
+
+## Share styles across reports
+
+Keep immutable constants in [ReportStyles.java](../examples/ReportStyles.java). Use `cell(value).style(BASE)` or `field("Name", String::toString).headerStyle(HEADER).style(BASE).width("35mm")`. [SharedStyleReport.java](../examples/SharedStyleReport.java) writes two independent files with these styles.
+
+Use static final Style constants. Derivation is immutable. Use rich text for multiple fonts within a cell. Keep unit conversions in fixed declarations or INI, outside the row loop. See [units](API.md#share-styles-across-reports).

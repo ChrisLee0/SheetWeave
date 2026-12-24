@@ -11,14 +11,20 @@ final class Styles {
         return "-excel-date-format".equals(key) ? FORMAT : key;
     }
 
-    private static final java.util.regex.Pattern SIZE = java.util.regex.Pattern.compile("[0-9]{1,3}pt");
+    static String family(String name) {
+        String family = name.trim();
+        check(!family.isEmpty() && family.length() <= 31, "Excel font name must be 1..31 characters");
+        return family;
+    }
 
     static String fontSize(String size) {
-        check(SIZE.matcher(size).matches(), "Invalid font size");
-        String digits = size.substring(0, size.length() - 2);
-        int points = Integer.parseInt(digits);
-        check(points >= 1 && points <= 409, "Invalid font size");
-        return digits;
+        if ("11pt".equals(size)) return "11";
+        double points = Lengths.points(size);
+        check(points >= 1 && points <= 409, "Font size must be 1..409 pt");
+        // Use the same twip precision in both encoders, including rich text runs.
+        long twips = Math.round(points * 20);
+        if (twips % 20 == 0) return Long.toString(twips / 20);
+        return Double.toString(twips / 20d);
     }
 
     static boolean enabled(String value, String option) {

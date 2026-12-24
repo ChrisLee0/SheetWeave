@@ -9,6 +9,7 @@ public final class Field<T> {
     String id;
     double width, min, max;
     int sample;
+    Style headerStyle = SheetWeave.style();
     Style style = SheetWeave.style();
     Dropdown dropdown;
 
@@ -22,7 +23,11 @@ public final class Field<T> {
         return this;
     }
     public Field<T> width(double chars) {
-        width = ColumnWidths.rawForCharacters(chars);
+        return rawWidth(ColumnWidths.rawForCharacters(chars));
+    }
+    public Field<T> width(String value) { return rawWidth(ColumnWidths.parse(value)); }
+    private Field<T> rawWidth(double value) {
+        width = value;
         sample = 0;
         return this;
     }
@@ -34,6 +39,10 @@ public final class Field<T> {
         this.min = min;
         this.max = max;
         width = 0;
+        return this;
+    }
+    public Field<T> headerStyle(Style overrides) {
+        headerStyle = headerStyle.derive(overrides);
         return this;
     }
     public Field<T> style(Style overrides) { style = style.derive(overrides); return this; }

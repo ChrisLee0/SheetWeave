@@ -4,6 +4,23 @@
 
 Use `import static io.github.chrislee0.sheetweave.SheetWeave.*;`. Create a new export per job. Builders and writers are confined to one thread. Immutable styles and profiles may be shared.
 
+## Share styles across reports
+
+Keep immutable constants in [ReportStyles.java](../examples/ReportStyles.java). Use `cell(value).style(BASE)` or `field("Name", String::toString).headerStyle(HEADER).style(BASE).width("35mm")`. [SharedStyleReport.java](../examples/SharedStyleReport.java) writes two independent files with these styles.
+
+```java
+public static final Style BASE = style().font("Arial").fontSize(11);
+public static final Style HEADER = BASE.derive().bold().center()
+    .background("#17365D").color("#FFFFFF");
+```
+
+Statically import `SheetWeave.style`. The optional `derive()` returns the immutable starting value. `derive(other)` overlays only specified properties. Use `bold()`, `italic()`, `wrap()` or the boolean overloads, plus `noWrap()`, `left()`, `center()` and `right()`. On Details, `headerStyle` covers all headings and `style` applies to the last declared body column. Create separate jobs for concurrent reports.
+
+- `font("Arial")` refers to a font on the reader's machine. Combine fonts with `RichText.create().append("Name", BASE).append("姓名", BASE.font("Microsoft YaHei"))`. Only font properties apply to each run. Excel files do not embed these fonts or store a fallback list.
+- `fontSize(11)` uses points. `fontSize("14px")` accepts pt, px, mm, cm, in and pc. One inch equals 72 pt, 96 px or 6 pc. Both XLSX and XLSB round to the nearest 1/20 pt within 1–409 pt.
+- Fixed widths accept bare numbers or ch for displayed characters, raw for file units and the absolute units above. Physical widths approximate the nearest pixel at Calibri 11 and 96 dpi, within 1–1785 pixels. Use Field, Header.of, Details.column, SheetSpec.width/widths or `Sheet.width("12ch","2in")`. Auto width bounds remain character counts.
+- An INI entry such as `Owner = 35mm, font=Arial, font-size=10.5pt, left` supports per-property Java overrides.
+
 ## Composition
 
 | Call | Contract |

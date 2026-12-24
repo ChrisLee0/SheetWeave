@@ -23,6 +23,17 @@ public class FunctionalTest {
     private static String first(byte[] bytes) throws Exception {
         return xml(unzip(bytes),"xl/worksheets/sheet1.xml");
     }
+    @Test public void profileUnitsAndOverrides() throws Exception {
+        ColumnProfile profile = profile("One = 1in, font=Arial, font-size=14px\nTwo = width=20mm");
+        byte[] file = workbook(sheet("Details",dataTable(Arrays.asList(7),
+            field("One",(Integer i) -> i), field("Two",(Integer i) -> i).id("b").width("40mm")))
+            .width("b","2in")).columnProfiles(profile).build();
+        assertTrue(first(file).contains("width='13.7109375'"));
+        assertTrue(first(file).contains("width='27.42578125'"));
+        assertTrue(xml(unzip(file),"xl/styles.xml").contains("<name val='Arial'/><sz val='10.5'/>"));
+        assertThrows(SheetWeaveException.class,() -> profile("One=10pp"));
+    }
+
     @Test public void profilesMergeAndPreserveHeaders() throws Exception {
         ColumnProfile global = profile("\uFEFF; ignored\n[global]\nOwner Name = 35, left, wrap, bold, \"#,##0.00\"\n"
             +"Unused = 20\n[Details]\nowner name = center\n@owner = right");

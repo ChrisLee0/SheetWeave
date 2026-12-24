@@ -42,13 +42,18 @@ public final class Details<T> {
         return column(Header.of(title,width),getter);
     }
 
+    public Details<T> column(String title, String width, Function<? super T,?> getter) {
+        return column(Header.of(title,width),getter);
+    }
+
     public Details<T> column(Header header, Function<? super T,?> getter) {
         columns.add(new Column<>(header,getter,Collections.singletonMap("font-weight","bold"),new HashMap<>()));
         return this;
     }
 
     void add(Field<T> field) {
-        column(Header.of(field.title),field.getter);
+        Object title = field.headerStyle.values.isEmpty() ? field.title : Cell.of(field.title).style(field.headerStyle);
+        column(Header.of(title),field.getter);
         Column<T> c = columns.get(columns.size()-1);
         c.id = field.id;
         c.min = field.min;
@@ -100,6 +105,17 @@ public final class Details<T> {
         check(headerPoints>=1 && headerPoints<=409 && bodyPoints>=1 && bodyPoints<=409, "Invalid row height");
         headerHeight = headerPoints;
         rowHeight = bodyPoints;
+        return this;
+    }
+
+    /** Body of the most recently declared column. */
+    public Details<T> style(Style style) {
+        current().putAll(style.values);
+        return this;
+    }
+
+    public Details<T> headerStyle(Style style) {
+        headerStyle.putAll(style.values);
         return this;
     }
 

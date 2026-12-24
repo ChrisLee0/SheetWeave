@@ -19,11 +19,21 @@ public final class SheetSpec {
     public SheetSpec visibility(Sheet.Visibility value) { return configure(s -> s.visibility(value)); }
     public SheetSpec defaultHeight(int points) { return configure(s -> s.defaultHeight(points)); }
     public SheetSpec width(String id, double chars) {
-        double raw = ColumnWidths.rawForCharacters(chars);
+        return rawWidth(id, ColumnWidths.rawForCharacters(chars));
+    }
+    public SheetSpec width(String id, String value) {
+        return rawWidth(id, ColumnWidths.parse(value));
+    }
+    private SheetSpec rawWidth(String id, double raw) {
         return configure(s -> s.byId.put(Objects.requireNonNull(id), raw));
     }
     public SheetSpec widths(int first, int last, double chars) {
-        double raw = ColumnWidths.rawForCharacters(chars);
+        return rawWidth(first,last, ColumnWidths.rawForCharacters(chars));
+    }
+    public SheetSpec widths(int first, int last, String value) {
+        return rawWidth(first,last, ColumnWidths.parse(value));
+    }
+    private SheetSpec rawWidth(int first, int last, double raw) {
         if (first < 1 || first > last || last > TableLayout.MAX_COLUMNS)
             throw new IllegalArgumentException("Invalid column range");
         return configure(s -> {

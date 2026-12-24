@@ -28,7 +28,7 @@ final class XlsbStyles {
         out.count(0x263,styles.fonts.size());
         for (Styles.Font f : styles.fonts.keySet()) {
             check(!f.name.isEmpty() && f.name.length()<=31, "XLSB font name must be 1..31 characters");
-            body.u16(Integer.parseInt(f.size)*20).u16(f.italic ? 2 : 0).u16(f.bold ? 700 : 400)
+            body.u16((int)Math.round(Double.parseDouble(f.size)*20)).u16(f.italic ? 2 : 0).u16(f.bold ? 700 : 400)
                 .u16(0).u32(0);
             color(body,f.color);
             out.record(0x2b,body.u8(0).string(f.name));

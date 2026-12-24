@@ -18,7 +18,10 @@ public final class RichText {
         public Font bold() { return attribute("font-weight","bold"); }
         public Font italic() { return attribute("font-style","italic"); }
         public Font color(String rgb) { return attribute("color",rgb); }
-        public Font fontSize(int pt) { return attribute("font-size",pt+"pt"); }
+        public Font fontSize(int pt) { return fontSize((double)pt); }
+        public Font fontSize(double pt) { return fontSize(Double.toString(pt)); }
+        public Font fontSize(String length) { return attribute("font-size",Styles.fontSize(length)+"pt"); }
+        public Font font(String name) { return family(Styles.family(name)); }
         public Font family(String name) { return attribute("font-family",name); }
         public Font attribute(String key,String value) {
             check(Arrays.asList("font-weight","font-style","font-size","font-family","color").contains(key),
@@ -38,6 +41,13 @@ public final class RichText {
     }
 
     public RichText append(String text) { return add(text,Collections.emptyMap()); }
+    /** Use only the font properties of a reusable cell style for this run. */
+    public RichText append(String text, Style style) {
+        Map<String,String> font = new HashMap<>();
+        for (String key : Arrays.asList("font-weight","font-style","font-size","font-family","color"))
+            if (style.values.containsKey(key)) font.put(key,style.values.get(key));
+        return add(text,font);
+    }
     public RichText append(String text, Consumer<Font> configure) {
         Font font=new Font();
         configure.accept(font);

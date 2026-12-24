@@ -204,6 +204,14 @@ public final class Sheet {
         return this;
     }
 
+    /** Mixed units, for example width("12ch", "30mm", "96px"). */
+    public Sheet width(String first, String... more) {
+        double[] raw = new double[more.length + 1];
+        raw[0] = ColumnWidths.parse(first);
+        for (int i=0; i<more.length; i++) raw[i+1] = ColumnWidths.parse(more[i]);
+        return widthRaw(raw);
+    }
+
     /** Target Excel character count, rounded up to a representable display width. */
     public Sheet width(double... values) {
         double[] raw=new double[values.length];

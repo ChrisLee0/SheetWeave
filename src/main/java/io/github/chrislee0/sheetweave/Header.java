@@ -12,6 +12,9 @@ public final class Header {
     public static Header of(Object label, double characters) {
         return new Header(label, ColumnWidths.rawForCharacters(characters));
     }
+    public static Header of(Object label, String width) {
+        return new Header(label, ColumnWidths.parse(width));
+    }
     public static Header pixels(Object label, int pixels) {
         return new Header(label, ColumnWidths.rawForPixels(pixels));
     }

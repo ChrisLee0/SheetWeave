@@ -99,12 +99,16 @@ public final class ColumnProfile {
             else if (lower.matches("wrap|nowrap|bold|normal")) {
                 key = lower.matches("wrap|nowrap") ? "wrap" : "bold";
                 lower = Boolean.toString(lower.equals("wrap") || lower.equals("bold"));
-            } else if (lower.matches("[0-9.]+")) key = "width";
+            } else if (lower.matches("[0-9.]+ *(ch|raw|pt|px|mm|cm|in|pc)?")) key = "width";
         }
         switch (key) {
             case "width":
-                value = Double.toString(ColumnWidths.rawForCharacters(Double.parseDouble(value)));
+                value = Double.toString(ColumnWidths.parse(value));
                 break;
+            case "font": case "font-family":
+                key = "font-family"; value = Styles.family(value); break;
+            case "font-size":
+                value = Styles.fontSize(value) + "pt"; break;
             case "align":
                 if (!lower.matches("left|right|center")) throw bad("Invalid horizontal alignment");
                 key = "text-align"; value = lower; break;

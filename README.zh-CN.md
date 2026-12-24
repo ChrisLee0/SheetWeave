@@ -4,6 +4,16 @@
 
 使用 Java 8 及以上版本生成 XLSX、XLSB，无第三方运行时依赖。先执行 `mvn clean install`，坐标为 `io.github.doc-weave-kit:sheetweave:0.1.0-SNAPSHOT`。
 
+## 跨报表复用样式
+
+在 [ReportStyles.java](examples/ReportStyles.java) 中定义不可变常量，使用 `cell(value).style(BASE)` 或 `field("Name", String::toString).headerStyle(HEADER).style(BASE).width("35mm")`。可运行 [SharedStyleReport.java](examples/SharedStyleReport.java) 生成两份独立的报表。
+
+```java
+public static final Style BASE = style().font("Arial").fontSize(11);
+public static final Style HEADER = BASE.derive().bold().center()
+    .background("#17365D").color("#FFFFFF");
+```
+
 ## 函数式报表
 
 ```java

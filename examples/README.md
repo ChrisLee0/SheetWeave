@@ -7,6 +7,7 @@ mvn clean verify
 mkdir -p target/examples
 javac -encoding UTF-8 -cp target/classes -d target/examples examples/*.java
 export CLASSPATH=target/examples:target/classes
+java SharedStyleReport
 java ComponentReport
 java HybridReport
 java -Xmx32m StreamingReport XLSX 1000001
@@ -15,6 +16,7 @@ java -Xmx32m StreamingReport XLSB 5000 TEMP_FILE
 
 | Source | What to try |
 |---|---|
+| [SharedStyleReport](SharedStyleReport.java) | Reuse [ReportStyles](ReportStyles.java) in XLSX and XLSB, with mixed fonts and physical widths |
 | [ComponentReport](ComponentReport.java) | A reusable title, a multiline header, [INI defaults](global.ini), bounded width sampling and a conditional footer. Pass an argument to show the footer. |
 | [QuickStart](QuickStart.java) | Typed details, dates, amounts and formula links |
 | [HybridReport](HybridReport.java) | Summary, pagination and per-sheet setup |

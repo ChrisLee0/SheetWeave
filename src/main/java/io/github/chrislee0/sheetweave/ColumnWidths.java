@@ -7,6 +7,24 @@ final class ColumnWidths {
     private static final int DIGIT = 7;
     private static final int PADDING = 5;
 
+    static double parse(String width) {
+        String s = width.trim().toLowerCase(java.util.Locale.ROOT);
+        if (s.endsWith("raw")) return raw(number(s.substring(0,s.length()-3)));
+        if (s.endsWith("ch")) return rawForCharacters(number(s.substring(0,s.length()-2)));
+        if (!s.isEmpty() && !Character.isLetter(s.charAt(s.length()-1)))
+            return rawForCharacters(number(s));
+        double pixels = Lengths.points(s) / 0.75;
+        check(pixels > 0 && pixels <= 255 * DIGIT, "Width outside Excel range");
+        return rawForPixels((int)Math.round(pixels));
+    }
+
+    private static double number(String text) {
+        String value = text.trim();
+        if (!value.matches("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)"))
+            throw new IllegalArgumentException("Invalid column width: " + text);
+        return Double.parseDouble(value);
+    }
+
     static double rawForCharacters(double characters) {
         return rawForPixels(pixelsForCharacters(characters));
     }
