@@ -40,3 +40,23 @@ java -Xms16m -Xmx32m -cp target/examples:target/classes StreamingReport XLSX 120
 ```
 
 Each format produced twelve data sheets followed by a summary with 12,000,000 rows counted. The test checked ZIP integrity, the first and last ID on every page and the final total. The XLSX file was 171,282,058 bytes and the XLSB file was 85,596,184 bytes. A separate 1,000,001-row run checked every ID across the split. Re-run with production-like row widths and cardinalities before planning capacity.
+
+## Functional export measurements
+
+Run on Linux, Zulu 8u442, `-Xmx64m`, counting output stream. One run per size with a 100-row sample, 42 numeric fields, INI and a no-op check. Input creation is lazy. Measurements include ZIP encoding and exclude destination I/O.
+
+```sh
+javac -cp target/classes -d target/classes benchmarks/WideBenchmark.java
+java -Xmx64m -cp target/classes WideBenchmark 2000001 sampled
+java -Xmx64m -cp target/classes WideBenchmark 1000000
+```
+
+| Data rows | Width | Sheets | ZIP bytes | Elapsed ms | GC ms |
+|---:|---|---:|---:|---:|---:|
+| 10,000 | sampled | 1 | 1,507,330 | 252 | 0 |
+| 100,000 | sampled | 1 | 15,268,452 | 2,122 | 7 |
+| 1,000,000 | sampled | 1 | 152,101,447 | 19,193 | 58 |
+| 2,000,001 | sampled | 3 | 312,083,973 | 39,846 | 147 |
+| 1,000,000 | fixed | 1 | 152,101,424 | 19,919 | 94 |
+
+Three styles were recorded throughout. The separate eight-field DetailBenchmark at 100,000 rows produced 3,750,854 bytes and 337 allocated bytes per row both before and after. Initial median times were 490 and 548 ms on a shared host. Treat these samples as scale checks. They do not establish an improvement. The heap flag is a ceiling, not measured peak occupancy.

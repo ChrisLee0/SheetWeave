@@ -16,8 +16,6 @@ import static io.github.chrislee0.sheetweave.WorkbookParts.*;
 public class ExportTest {
     @Rule public TemporaryFolder folder = new TemporaryFolder();
 
-    private static final String XML = "<sw:workbook xmlns:sw='urn:sheetweave'><sw:sheet name='Summary'>"
-        + "<sw:text sw:value='title'/></sw:sheet></sw:workbook>";
     private static final String FIRST = "xl/worksheets/sheet1.xml";
     private static final String SECOND = "xl/worksheets/sheet2.xml";
 
@@ -169,16 +167,16 @@ public class ExportTest {
         }
     }
 
-    @Test public void xmlSheetsCanPrecedePagedJavaSheets() throws Exception {
-        CompiledTemplate plan = SheetWeave.create().template(XML).compile();
+    @Test public void summarySheetsCanPrecedePagedJavaSheets() throws Exception {
+
         Map<String,byte[]> parts = unzip(SheetWeave.workbook(book -> {
-            plan.appendTo(book, Collections.singletonMap("title","All orders"));
+            book.sheet("Summary").row("All orders");
             book.details("Data", ids(), Arrays.asList(1,2,3), 2);
         }).property("Team","Shipping").build());
         assertTrue(xml(parts, FIRST).contains("All orders"));
         assertTrue(xml(parts, "xl/worksheets/sheet3.xml").contains("<v>3</v>"));
         assertTrue(xml(parts, "docProps/custom.xml").contains("Shipping"));
-        assertTrue(xml(unzip(plan.render("title","Next").build()), FIRST).contains(">Next<"));
+        assertTrue(xml(unzip(SheetWeave.workbook(b -> b.sheet("Summary").row("Next")).build()), FIRST).contains(">Next<"));
     }
 
     @Test public void inferPathFormatPerCallAndPublishOnlyCompleteFiles() throws Exception {
@@ -189,7 +187,7 @@ public class ExportTest {
         job.writeTo(xlsx);
         assertTrue(unzip(Files.readAllBytes(xlsb)).containsKey("xl/workbook.bin"));
         assertTrue(unzip(Files.readAllBytes(xlsx)).containsKey("xl/workbook.xml"));
-        SheetWeave.create().template(XML).bindAll(Collections.singletonMap("title","Replaced")).writeTo(xlsx);
+        SheetWeave.workbook(b -> b.sheet("Summary").row("Replaced")).writeTo(xlsx);
         assertTrue(xml(unzip(Files.readAllBytes(xlsx)),FIRST).contains("Replaced"));
         assertThrows(SheetWeaveException.class, () -> job.format(ExcelFormat.XLSX).writeTo(xlsb));
         assertThrows(SheetWeaveException.class, () -> job.writeTo(temp().resolve("data.csv")));
@@ -224,15 +222,6 @@ public class ExportTest {
             assertEquals(file.size()*2, out.size());
         }
         assertEquals(0, files());
-    }
-
-    @Test public void staticTemplateErrorsFailBeforeOutputOrIteration() {
-        for (String xml : Arrays.asList(
-                XML.replace("sw:value='title'/>", "sw:value='title'>duplicate</sw:text>"),
-                XML.replace("</sw:workbook>", "<sw:sheet name='summary'><sw:text>Other</sw:text></sw:sheet></sw:workbook>"),
-                XML.replace("name='Summary'", "name='Summary' used-range='B3:A1'"))) {
-            assertThrows(SheetWeaveException.class, () -> SheetWeave.create().template(xml).compile());
-        }
     }
 
     @Test public void defaultStreamingStartsBeforeTheEndOfTheSource() throws Exception {

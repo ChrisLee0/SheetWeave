@@ -6,7 +6,7 @@ import java.util.*;
 import io.github.chrislee0.sheetweave.SheetWeave.Mode;
 import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
-/** Per-export configuration shared by Java reports and compiled templates. */
+/** Per-export configuration for Java reports. */
 public final class WorkbookExport {
     @FunctionalInterface
     public interface Report {
@@ -19,6 +19,47 @@ public final class WorkbookExport {
     private Mode mode = Mode.STREAMING;
     private Path directory;
     private String password;
+    private ColumnProfile[] profiles = {};
+    private Runnable cancellation;
+    private Style theme = SheetWeave.style();
+    private java.util.function.Consumer<ExportStats> progress;
+    private ExportStats stats;
+
+    public WorkbookExport columnProfiles(ColumnProfile... profiles) {
+        Set<ColumnProfile> unique = new LinkedHashSet<>();
+        for (ColumnProfile p : profiles) {
+            Objects.requireNonNull(p);
+            unique.remove(p);
+            unique.add(p);
+        }
+        this.profiles = unique.toArray(new ColumnProfile[0]);
+        return this;
+    }
+    public WorkbookExport theme(Style defaults) { theme = Objects.requireNonNull(defaults); return this; }
+    public WorkbookExport cancellationCheck(Runnable check) { cancellation = Objects.requireNonNull(check); return this; }
+    public WorkbookExport progress(java.util.function.Consumer<ExportStats> listener) {
+        progress = Objects.requireNonNull(listener);
+        return this;
+    }
+    private void checkpoint() { if (cancellation != null) cancellation.run(); }
+
+    public ExportStats write(Path file) throws IOException { writeTo(file); return stats; }
+    public ExportStats write(OutputStream out) throws IOException { writeTo(out); return stats; }
+
+    private OutputStream checked(OutputStream output) {
+        if (cancellation == null) return output;
+        return new FilterOutputStream(output) {
+            @Override public void write(byte[] b, int off, int len) throws IOException {
+                while (len > 0) {
+                    checkpoint();
+                    int n = Math.min(len,32768);
+                    out.write(b,off,n);
+                    off += n;
+                    len -= n;
+                }
+            }
+        };
+    }
 
     WorkbookExport(Report report) { this.report = Objects.requireNonNull(report, "report"); }
 
@@ -61,9 +102,9 @@ public final class WorkbookExport {
     /** Stream by default. Never closes the caller's stream. */
     public void writeTo(OutputStream output) throws IOException {
         Objects.requireNonNull(output, "output");
-        if (mode == Mode.MEMORY) buffer(format()).writeTo(output);
+        if (mode == Mode.MEMORY) buffer(format()).writeTo(checked(output));
         else if (mode == Mode.STREAMING) render(output, format(), mode);
-        else try (TempWorkbook file = stage()) { file.writeTo(output); }
+        else try (TempWorkbook file = stage()) { file.writeTo(checked(output)); }
     }
 
     /** Infer the encoding from the suffix. Publish only after rendering succeeds. */
@@ -74,27 +115,41 @@ public final class WorkbookExport {
         check(name.endsWith(".xlsx") || name.endsWith(".xlsb"), "Expected an .xlsx or .xlsb file");
         ExcelFormat format = name.endsWith(".xlsb") ? ExcelFormat.XLSB : ExcelFormat.XLSX;
         check(explicitFormat == null || explicitFormat == format, "Format conflicts with file extension");
-        // The sibling is itself the staged result. Do not spool the entire package twice.
+        // A staged XLSB sheet can prepend exact dimensions for readers requiring BrtWsDim.
         try (TempWorkbook file = TempWorkbook.generate(target.getParent(), format, out -> {
-            if (mode == Mode.MEMORY) buffer(format).writeTo(out);
-            else render(out, format, mode);
+            if (mode == Mode.MEMORY) buffer(format).writeTo(checked(out));
+            else render(out, format, format == ExcelFormat.XLSB ? Mode.TEMP_FILE : mode);
         })) {
+            checkpoint();
             file.publish(target);
         }
     }
 
     private void render(OutputStream output, ExcelFormat format, Mode delivery) throws IOException {
+        checkpoint();
         try {
             if (password == null) writePackage(output, format, delivery);
-            else AgileEncryption.write(output, password, format, directory, delivery == Mode.MEMORY,
+            else AgileEncryption.write(checked(output), password, format, directory, delivery == Mode.MEMORY,
                 sink -> writePackage(sink, format, delivery == Mode.MEMORY ? Mode.MEMORY : Mode.STREAMING));
-        } catch (UncheckedIOException e) { throw e.getCause(); }
+        } catch (WriterFailure e) { throw e.getCause(); }
     }
 
     private void writePackage(OutputStream output, ExcelFormat format, Mode delivery) throws IOException {
-        try (WorkbookWriter book = format.writer(output, delivery, directory)) {
+        WorkbookWriter book = format.writer(output, delivery, directory);
+        book.profiles = profiles;
+        book.theme = theme;
+        book.cancellation = cancellation;
+        book.progress = progress;
+        try {
             properties.forEach(book::property);
             report.write(book);
+            book.close();
+            checkpoint();
+            stats = new ExportStats(book,"completed");
+        } catch (IOException | RuntimeException | Error ex) {
+            try { book.abort(); }
+            catch (RuntimeException cleanup) { if (cleanup != ex) ex.addSuppressed(cleanup); }
+            throw ex;
         }
     }
 }

@@ -6,5 +6,5 @@ For **changing the library**, follow [CONTRIBUTING.md](CONTRIBUTING.md). Keep ge
 
 - Keep sources lazy and single-pass. Test empty input, exact page boundaries, failure cleanup and ownership of streams.
 - Keep format-independent normalization and layout shared. Verify both encoders and document differences.
-- Keep execution state per rendering. A compiled template can be reused across workbooks.
+- Keep execution state per rendering. Only share immutable styles, profiles and repeatable sources across jobs.
 - Test public examples with Java 8. Keep business-specific calculations in example or application code.

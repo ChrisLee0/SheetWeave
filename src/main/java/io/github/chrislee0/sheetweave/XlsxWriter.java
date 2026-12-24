@@ -6,6 +6,7 @@ import static io.github.chrislee0.sheetweave.CellXml.escape;
 
 /** Forward-only SpreadsheetML output. The destination stays open. */
 public final class XlsxWriter extends WorkbookWriter {
+    @Override int styleCount() { return styles.records.size(); }
     private final Styles styles = new Styles();
 
     public XlsxWriter(OutputStream output) { super(output, ExcelFormat.XLSX); }

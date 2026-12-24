@@ -7,7 +7,20 @@ import static io.github.chrislee0.sheetweave.TableLayout.*;
 /** Forward-only worksheet. Opening another sheet closes this one. */
 public final class Sheet {
     private static final Map<String,String> BOLD = Collections.singletonMap("font-weight","bold");
-    private final WorkbookWriter book;
+    final WorkbookWriter book;
+    final String name;
+    final Set<Integer> explicitWidths = new HashSet<>();
+    final Map<String,Double> byId = new HashMap<>();
+    private int defaultHeight;
+
+    public Sheet defaultHeight(int points) {
+        check(!started && points > 0 && points <= 409, "Invalid or late default height");
+        defaultHeight = points;
+        return this;
+    }
+    void abort() {
+        if (!finished) { finished = true; data.close(); }
+    }
     private final SheetData data;
     private final NavigableMap<Integer,Double> columns = new TreeMap<>();
     private int widths, x, y, index=-1, height, mergeCount;
@@ -17,6 +30,7 @@ public final class Sheet {
 
     Sheet(WorkbookWriter book, SheetData data) {
         this.book = book;
+        name = book.names.get(book.names.size()-1);
         this.data = data;
     }
 
@@ -210,10 +224,15 @@ public final class Sheet {
         check(!started && values.length<=MAX_COLUMNS-widths,"Too many columns or late width");
         for (double w:values) ColumnWidths.raw(w);
         for (double w : values) {
-            headerWidth(widths + 1, w);
+            explicitWidth(widths + 1, w);
             widths++;
         }
         return this;
+    }
+
+    void explicitWidth(int column,double raw) {
+        headerWidth(column,raw);
+        explicitWidths.add(column);
     }
 
     void headerWidth(int column,double raw) {
@@ -293,7 +312,8 @@ public final class Sheet {
         start();
         framesBefore(MAX_COLUMNS);
         nextFrame=0;
-        data.row(index, height);
+        data.row(index, height == 0 ? defaultHeight : height);
+        book.rowWritten();
         height=0;
     }
 
@@ -363,11 +383,13 @@ public final class Sheet {
             appendCell(c, value, style.base, 1, 1);
         } else {
             if (!frames.isEmpty()) framesBefore(c);
+            book.cellCount++;
             data.append(r, c, value, style.base, style);
         }
     }
 
     private void appendCell(int c, Object v, Map<String,String> style, int rows, int cols) {
+        if ((book.cellCount++ & 63) == 0) book.checkpoint();
         int r = index;
         String target=null;
         if (v instanceof Cell) {

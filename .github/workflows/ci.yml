@@ -23,6 +23,6 @@ jobs:
           export CLASSPATH=target/examples:target/classes:examples
           java QuickStart
           java HybridReport
-          java XmlLinkReport
+          java ComponentReport
           java -Xmx32m StreamingReport XLSX 5000
           java -Xmx32m StreamingReport XLSB 5000

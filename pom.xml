@@ -5,7 +5,7 @@
   <artifactId>sheetweave</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <name>SheetWeave</name>
-  <description>Java 8 Excel reports with HTML-style tables and nested SCSS-style rules, using native XLSX and XLSB writers.</description>
+  <description>Java 8 Excel reports with functional components and lazy tables, using native XLSX and XLSB writers.</description>
   <url>https://github.com/Doc-Weave-Kit/SheetWeave</url>
   <licenses><license><name>MIT License</name><url>https://opensource.org/license/mit</url><distribution>repo</distribution></license></licenses>
   <scm>
@@ -21,10 +21,6 @@
     <dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version><scope>test</scope></dependency>
   </dependencies>
   <build>
-    <testResources>
-      <testResource><directory>src/test/resources</directory></testResource>
-      <testResource><directory>examples/sales</directory></testResource>
-    </testResources>
     <plugins>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin>

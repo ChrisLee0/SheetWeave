@@ -13,7 +13,37 @@ public abstract class WorkbookWriter implements Closeable {
     static final String MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     static final String REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static final String RELS = "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>";
+    private static final class Archive extends ZipOutputStream {
+        Archive(OutputStream sink) { super(sink); }
+        void abort() { def.end(); }
+    }
     final ZipOutputStream zip;
+    ColumnProfile[] profiles = {};
+    Style theme = SheetWeave.style();
+    Runnable cancellation;
+    Consumer<ExportStats> progress;
+    final long startedAt = System.nanoTime();
+    long rowCount, cellCount, bytes, lastProgress;
+    abstract int styleCount();
+
+    final void checkpoint() { if (cancellation != null) cancellation.run(); }
+
+    final void rowWritten() {
+        rowCount++;
+        checkpoint();
+        if (progress != null && (rowCount == 1 || (rowCount & 255) == 0)
+                && System.nanoTime()-lastProgress >= 100000000L) {
+            lastProgress = System.nanoTime();
+            progress.accept(new ExportStats(this,"rows"));
+        }
+    }
+
+    final void abort() {
+        if (closed) return;
+        closed = true;
+        try { if (current != null) current.abort(); }
+        finally { ((Archive)zip).abort(); }
+    }
     private final Writer out;
     final DropdownLists lists=new DropdownLists();
     final List<String> names = new ArrayList<>();
@@ -49,15 +79,20 @@ public abstract class WorkbookWriter implements Closeable {
     WorkbookWriter(OutputStream output, ExcelFormat format) {
         this.format = format;
         this.extension = format==ExcelFormat.XLSX ? ".xml" : ".bin";
-        zip = new ZipOutputStream(new FilterOutputStream(Objects.requireNonNull(output)) {
-            public void write(byte[] b, int off, int len) throws IOException { out.write(b, off, len); }
+        zip = new Archive(new FilterOutputStream(Objects.requireNonNull(output)) {
+            public void write(int b) throws IOException { out.write(b); bytes++; }
+            public void write(byte[] b, int off, int len) throws IOException {
+                checkpoint();
+                out.write(b, off, len);
+                bytes += len;
+            }
             public void close() throws IOException { flush(); }
         });
         out = new BufferedWriter(new OutputStreamWriter(zip, java.nio.charset.StandardCharsets.UTF_8));
     }
 
     final void emit(String xml) {
-        try { out.write(xml); } catch (IOException e) { throw new UncheckedIOException(e); }
+        try { out.write(xml); } catch (IOException e) { throw new WriterFailure(e); }
     }
 
     private char[] chars;
@@ -67,20 +102,22 @@ public abstract class WorkbookWriter implements Closeable {
         if (chars == null) chars = new char[8192];
         try {
             for (int start = 0; start < text.length(); ) {
+                checkpoint();
                 int n = Math.min(chars.length, text.length() - start);
                 text.getChars(start, start + n, chars, 0);
                 out.write(chars, 0, n);
                 start += n;
             }
-        } catch (IOException e) { throw new UncheckedIOException(e); }
+        } catch (IOException e) { throw new WriterFailure(e); }
     }
 
     private void part(String name, String xml) {
         try {
+            checkpoint();
             out.flush();
             zip.putNextEntry(new ZipEntry(name));
             if (!xml.isEmpty()) emit(xml);
-        } catch (IOException e) { throw new UncheckedIOException(e); }
+        } catch (IOException e) { throw new WriterFailure(e); }
     }
 
     static void validateSheetName(String name) {
@@ -154,7 +191,9 @@ public abstract class WorkbookWriter implements Closeable {
     @Override @SuppressWarnings("try") // Java 8 requires a local resource declaration.
     public void close() throws IOException {
         if (closed) return;
-        try (Writer sink = out) {
+        try {
+            checkpoint();
+            if (progress != null) progress.accept(new ExportStats(this,"finalizing"));
             check(current != null, "At least one sheet is required");
             current.finish();
             check(firstVisible() >= 0, "At least one visible sheet is required");
@@ -188,8 +227,12 @@ public abstract class WorkbookWriter implements Closeable {
             part("[Content_Types].xml",types+"</Types>");
             part("xl/styles"+extension,"");
             writeStyles();
-        } catch (UncheckedIOException e) { throw e.getCause(); }
-        finally { closed = true; }
+            out.flush();
+            checkpoint();
+            zip.finish();
+            zip.flush();
+        } catch (WriterFailure e) { throw e.getCause(); }
+        finally { abort(); }
     }
 
     final boolean isCurrent(Sheet sheet) { return !closed && current==sheet; }

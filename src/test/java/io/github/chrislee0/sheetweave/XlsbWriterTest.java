@@ -14,8 +14,9 @@ import static org.junit.Assert.*;
 
 public class XlsbWriterTest {
     private static final String SHEET = "xl/worksheets/sheet1.bin";
-    private static final String LOOP = "<sw:workbook xmlns:sw='urn:sheetweave'><sw:sheet name='Items'>"
-        +"<table><tr sw:each='n : items'><td sw:value='n'/></tr></table></sw:sheet></sw:workbook>";
+    private static WorkbookExport loop(Iterable<Integer> items) {
+        return SheetWeave.workbook(SheetWeave.sheet("Items",SheetWeave.each(items,i -> SheetWeave.row(i))));
+    }
 
     @Test public void packageTypesViewsMergesAndTypedValues() throws Exception {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -115,8 +116,8 @@ public class XlsbWriterTest {
                     if (i==20000) assertTrue("only ZIP header delivered",bytes.size()>4096);
                 }).iterator();
             };
-            SheetWeave.create().format(ExcelFormat.XLSB).mode(SheetWeave.Mode.STREAMING)
-                .tempDirectory(missing).template(LOOP).bind("items",items).writeTo(bytes);
+            loop(items).format(ExcelFormat.XLSB).mode(SheetWeave.Mode.STREAMING)
+                .tempDirectory(missing).writeTo(bytes);
             byte[] sheet=unzip(bytes.toByteArray()).get(SHEET);
             assertEquals(30000,records(sheet,0).size());
             assertTrue(records(sheet,0x94).isEmpty());
@@ -129,11 +130,12 @@ public class XlsbWriterTest {
         try {
             for (SheetWeave.Mode mode : SheetWeave.Mode.values()) {
                 Iterable<Integer> rows=()->IntStream.range(0,5000).iterator();
-                String template=mode==SheetWeave.Mode.STREAMING
-                    ? LOOP.replace("name='Items'","name='Items' used-range='A1:A5000'") : LOOP;
                 ByteArrayOutputStream out=new ByteArrayOutputStream();
-                SheetWeave.create().template(template).mode(mode).tempDirectory(directory)
-                    .format(ExcelFormat.XLSB).bind("items",rows).writeTo(out);
+                SheetWeave.workbook(b -> {
+                    Sheet sheet=b.sheet("Items");
+                    if (mode==SheetWeave.Mode.STREAMING) sheet.usedRange("A1:A5000");
+                    sheet.blocks(SheetWeave.each(rows,i -> SheetWeave.row(i)));
+                }).mode(mode).tempDirectory(directory).format(ExcelFormat.XLSB).writeTo(out);
                 byte[] sheet=unzip(out.toByteArray()).get(SHEET);
                 assertEquals(4999,one(sheet,0x94).getInt(4));
                 assertEquals(5000,records(sheet,0).size());
@@ -154,8 +156,8 @@ public class XlsbWriterTest {
             }).iterator();
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try {
-                SheetWeave.create().format(ExcelFormat.XLSB).mode(SheetWeave.Mode.TEMP_FILE)
-                    .template(LOOP).tempDirectory(directory).bind("items",rows).writeTo(out);
+                loop(rows).format(ExcelFormat.XLSB).mode(SheetWeave.Mode.TEMP_FILE)
+                    .tempDirectory(directory).writeTo(out);
                 fail();
             } catch (IllegalStateException e) { assertEquals("cursor failed",e.getMessage()); }
             assertEquals(0,out.size());
@@ -185,8 +187,8 @@ public class XlsbWriterTest {
     @Test public void stageProvidesExactSizeAndRemovesFileAfterFailedTransfer() throws Exception {
         Path dir=Files.createTempDirectory("sw-stage");
         try {
-            SheetWeave report=SheetWeave.create().format(ExcelFormat.XLSB).mode(SheetWeave.Mode.STREAMING)
-                .tempDirectory(dir).template(LOOP).bind("items",new long[]{1,2,3});
+            WorkbookExport report=loop(Arrays.asList(1,2,3)).format(ExcelFormat.XLSB).mode(SheetWeave.Mode.STREAMING)
+                .tempDirectory(dir);
             try (TempWorkbook file=report.stage()) {
                 String[] files=dir.toFile().list();
                 assertEquals(1,files.length);
@@ -219,25 +221,6 @@ public class XlsbWriterTest {
         byte[] sheet=unzip(out.toByteArray()).get(SHEET);
         assertEquals(123456789012345d,one(sheet,5).getDouble(8),0);
         assertEquals("_x0041_ & <",text(one(sheet,6),8));
-    }
-
-    @Test public void templateCombinesRowspansRichRunsAndHeadersAcrossModes() throws Exception {
-        String xml="<sw:workbook xmlns:sw='urn:sheetweave'><sw:sheet name='Data'><table>"
-            +"<tr height='25'><th width='14' rowspan='2' colspan='2'>Title</th><th>More</th></tr>"
-            +"<tr><td><span class='red'>Hi</span> there</td></tr></table></sw:sheet></sw:workbook>";
-        for (SheetWeave.Mode mode : SheetWeave.Mode.values()) {
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            SheetWeave.create().template(xml).mode(mode).format(ExcelFormat.XLSB)
-                .stylesheet("th { border-color: navy; } .red { color: red; }").writeTo(bytes);
-            Map<String,byte[]> parts=unzip(bytes.toByteArray());
-            byte[] sheet=parts.get(SHEET);
-            assertEquals(2,records(sheet,0x3c).size());
-            assertEquals(500,records(sheet,0).get(0).getShort(8));
-            assertEquals(3,records(sheet,1).size());
-            assertEquals(1,one(sheet,0xb0).getInt(4));
-            assertEquals(2,one(sheet,7).getInt());
-            assertEquals("Hi there",text(one(parts.get("xl/sharedStrings.bin"),0x13),1));
-        }
     }
 
     @Test public void validatesDeclaredBounds() throws Exception {
@@ -345,20 +328,4 @@ public class XlsbWriterTest {
             assertTrue(BinaryFormula.encode(new Formula(expression,null)).size()>0);
     }
 
-    @Test public void xmlLinksCompileToBinaryFormulasAndNativeRelationships() throws Exception {
-        String xml="<sw:workbook xmlns:sw='urn:sheetweave'><sw:sheet name='Test'>"
-            +"<table><tr><td><a sw:href='url'>Open</a></td></tr></table>"
-            +"<sw:details data='items'><sw:column header='Name' field='id' type='native' "
-            +"href-template='https://example.org/{id}'/></sw:details></sw:sheet></sw:workbook>";
-        byte[] file=SheetWeave.create().template(xml).format(ExcelFormat.XLSB)
-            .bind("url","https://example.org").bind("items",Collections.singletonList(
-                Collections.singletonMap("id","A/B"))).build();
-        Map<String,byte[]> parts=unzip(file);
-        ByteBuffer formula=one(parts.get(SHEET),8);
-        assertEquals("Open",text(formula,8));
-        assertEquals(359,formula.getShort(formula.limit()-6));
-        assertEquals(2,one(parts.get(SHEET),494).getInt());
-        assertTrue(new String(parts.get("xl/worksheets/_rels/sheet1.bin.rels"),StandardCharsets.UTF_8)
-            .contains("https://example.org/A%2FB"));
-    }
 }

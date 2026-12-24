@@ -50,20 +50,6 @@ public final class RichText {
         return this;
     }
 
-    // Preserve spaces between runs while removing template indentation on the outside.
-    void trimTemplate() {
-        for (Run r:runs) {
-            r.text=r.text.replaceFirst("^\\s+","");
-            if (!r.text.isEmpty()) break;
-        }
-        for (int i=runs.size()-1;i>=0;i--) {
-            Run r=runs.get(i);
-            int end=r.text.length();
-            while (end>0 && r.text.charAt(end-1)<=' ') end--;
-            r.text=r.text.substring(0,end);
-            if (end>0) break;
-        }
-    }
 
     void forEachRun(Map<String,String> base, java.util.function.BiConsumer<String,Map<String,String>> consumer) {
         for (Run r:runs) {

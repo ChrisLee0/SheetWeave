@@ -7,19 +7,16 @@ import static org.junit.Assert.*;
 import static io.github.chrislee0.sheetweave.WorkbookParts.*;
 
 public class RulesTest {
-    private static SheetWeave template(String rules) {
-        return SheetWeave.create().stylesheet(".off { color: #777777; background-color: #E7E6E6; }")
-            .template("<sw:workbook xmlns:sw='urn:sheetweave'><sw:sheet name='Tasks' protect='true' "
-                +"selectLockedCells='false'>"+rules+"</sw:sheet></sw:workbook>");
-    }
-
-    @Test public void reusableTemplateWritesNativeRules() throws Exception {
-        CompiledTemplate plan=template("<sw:dropdown range='C2:C4' options='owners' enabledWhen='$B2=&quot;Yes&quot;'/>"
-            +"<sw:validation range='D2:D4' formula='$B2=&quot;Yes&quot;' errorTitle='No' errorMessage='A &amp; B'/>"
-            +"<sw:conditional-format range='C2:D4' formula='$B2=&quot;No&quot;' class='off'/>").compile();
+    @Test public void reusableReportWritesNativeRules() throws Exception {
+        WorkbookExport plan = SheetWeave.workbook(book -> {
+            Sheet sheet = book.sheet("Tasks").protect().selectLockedCells(false);
+            sheet.dropdown("C2:C4",Dropdown.of("Alex","Sam").enabledWhen("$B2=\"Yes\""));
+            sheet.validation("D2:D4").formula("$B2=\"Yes\"").error("No","A & B");
+            sheet.conditionalFormat("C2:D4").when("$B2=\"No\"").color("#777777").background("#E7E6E6");
+        });
         for (ExcelFormat format:ExcelFormat.values()) {
             for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
-                Map<String,byte[]> parts=unzip(plan.render("owners",Arrays.asList("Alex","Sam"))
+                Map<String,byte[]> parts=unzip(plan
                     .mode(mode).format(format).build());
                 for (String path:parts.keySet()) assertFalse(path.contains("vbaProject"));
                 if (format==ExcelFormat.XLSX) {
@@ -92,12 +89,6 @@ public class RulesTest {
     }
 
     @Test public void rejectIncompleteRules() {
-        for (String rule:Arrays.asList(
-                "<sw:conditional-format range='A2' formula='TRUE' class='missing'/>",
-                "<sw:validation range='A2' formula='='/>",
-                "<sw:validation range='A2' formula='TRUE' errorTitle='Oops'/>",
-                "<sw:dropdown range='A2' options='owners' enabledWhen=''/>"))
-            assertThrows(SheetWeaveException.class,() -> template(rule).compile());
         assertThrows(SheetWeaveException.class,() -> SheetWeave.workbook(b -> b.sheet("A").validation("C2")).build());
         assertThrows(SheetWeaveException.class,() -> SheetWeave.workbook(b -> b.sheet("A").selectLockedCells(false)).build());
         assertThrows(SheetWeaveException.class,() -> SheetWeave.workbook(b ->

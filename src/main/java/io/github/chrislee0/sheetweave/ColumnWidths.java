@@ -1,6 +1,5 @@
 package io.github.chrislee0.sheetweave;
 
-import org.w3c.dom.Element;
 import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
 final class ColumnWidths {
@@ -15,34 +14,6 @@ final class ColumnWidths {
     static double raw(double width) {
         check(width > 0 && width <= 255, "Raw width must be > 0 and <= 255");
         return width;
-    }
-
-    static double header(Element cell) {
-        if (!"th".equals(cell.getLocalName()) && !"column".equals(cell.getLocalName())) return 0;
-        double[] widths = read(cell, "width");
-        return widths.length == 0 ? 0 : widths[0];
-    }
-
-    // Sheet lists and individual header attributes share the same unit conversion.
-    static double[] read(Element element, String name) {
-        double[] result = null;
-        for (String unit : new String[]{"", "-pixels", "-raw"}) {
-            String key = name + unit;
-            if (!element.hasAttribute(key)) continue;
-            check(result == null, "Specify only one width unit per element");
-            String[] items = element.getAttribute(key).split(",", -1);
-            check(items.length <= TableLayout.MAX_COLUMNS, "Too many columns");
-            result = new double[items.length];
-            for (int i = 0; i < items.length; i++) {
-                double value = Double.parseDouble(items[i]);
-                switch (unit) {
-                    case "-pixels": result[i] = rawForPixels((int) value); break;
-                    case "-raw": result[i] = raw(value); break;
-                    default: result[i] = rawForCharacters(value);
-                }
-            }
-        }
-        return result == null ? new double[0] : result;
     }
 
     static int displayedHundredths(int pixels) {

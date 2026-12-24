@@ -21,13 +21,13 @@ final class TableLayout {
         column = 0;
     }
 
-    int place(TemplateCell cell) {
+    int place(int rows, int columns) {
         while (column < reservedUntil.length && reservedUntil[column] > row) column++;
         int start = column;
-        int right = start + cell.columns;
-        int bottom = row + cell.rows;
+        int right = start + columns;
+        int bottom = row + rows;
         check(right <= MAX_COLUMNS && bottom <= MAX_ROWS, "Cell exceeds Excel limits");
-        check((long) cell.rows * cell.columns <= 1000000, "Merged area exceeds safety limit of 1000000 cells");
+        check((long) rows * columns <= 1000000, "Merged area exceeds safety limit of 1000000 cells");
         if (right > reservedUntil.length)
             reservedUntil = Arrays.copyOf(reservedUntil, Math.min(MAX_COLUMNS, Math.max(right, reservedUntil.length*2)));
         while (column < right) {
