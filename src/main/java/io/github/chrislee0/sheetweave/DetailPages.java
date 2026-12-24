@@ -25,10 +25,11 @@ final class DetailPages<T> implements Iterator<T> {
         do {
             Sheet sheet = book.sheet(pageName(name, page++));
             sheet.logicalName = name;
+            sheet.page = page-1;
             setup.accept(sheet);
             sheet.requireEmpty();
             count = 0;
-            sheet.blocks(block);
+            sheet.pageBlocks(block);
             total += count;
         } while (count == limit && source.hasNext());
         return total;

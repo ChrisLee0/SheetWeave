@@ -13,11 +13,25 @@ public final class SheetSpec {
     }
     void render(WorkbookWriter book) { render.accept(book, setup); }
     public SheetSpec configure(Consumer<Sheet> action) { setup = setup.andThen(action); return this; }
+    /** Repeat before each physical sheet's content. Reserve room for these rows in the page size. */
+    public SheetSpec pageHeader(RowBlock... rows) {
+        RowBlock block = RowBlock.stack(rows);
+        return configure(s -> s.pageHeader=block);
+    }
+    /** Repeat after each physical sheet's content. */
+    public SheetSpec pageFooter(RowBlock... rows) {
+        RowBlock block = RowBlock.stack(rows);
+        return configure(s -> s.pageFooter=block);
+    }
     public SheetSpec freeze(int cols, int rows) { return configure(s -> s.freeze(cols,rows)); }
     public SheetSpec filter(int row) { return configure(s -> s.autoFilter(row)); }
     public SheetSpec active() { return configure(Sheet::active); }
     public SheetSpec visibility(Sheet.Visibility value) { return configure(s -> s.visibility(value)); }
     public SheetSpec defaultHeight(int points) { return configure(s -> s.defaultHeight(points)); }
+    public SheetSpec theme(Theme overrides) {
+        Objects.requireNonNull(overrides);
+        return configure(s -> s.theme = s.theme.derive(overrides));
+    }
     public SheetSpec bodyStyle(Style... layers) {
         Style overlay = Style.compose(layers);
         return configure(s -> s.bodyStyle = s.bodyStyle.derive(overlay));
@@ -46,6 +60,14 @@ public final class SheetSpec {
         return configure(s -> {
             for (String key : keys) s.idStyles.merge(key,overlay,Style::derive);
         });
+    }
+    public SheetSpec hideColumns(int first, int last) { return columnHidden(first,last,true); }
+    public SheetSpec columnHidden(int first, int last, boolean hidden) {
+        return configure(s -> s.hideColumns(first,last,hidden));
+    }
+    public SheetSpec columnHidden(String id, boolean hidden) {
+        if (id.trim().isEmpty()) throw new IllegalArgumentException("Empty field ID");
+        return configure(s -> s.visibilityById.put(id,hidden));
     }
     public SheetSpec width(String id, double chars) {
         return rawWidth(id, ColumnWidths.rawForCharacters(chars));

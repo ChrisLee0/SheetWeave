@@ -12,9 +12,13 @@ Baseline [88a4eab](https://github.com/Doc-Weave-Kit/SheetWeave/commit/88a4eaba1e
 
 ## Remaining verification and enhancements
 
-- [ ] Interactive Excel and LibreOffice checks. Detailed component range diagnostics, unmatched-profile tracing and per-phase peak memory measurements.
+- [x] Workbook and sheet themes, named roles, conditional fields, custom components, repeated page rows, read-only layout context and independent filter bounds.
+- [x] Component and field diagnostics, unused profile rules, sampled JVM heap by phase, phase timings and style cache counts.
+- [x] Java and INI visibility and bounded width sampling. XLSX headings with explicit newlines wrap automatically.
+- [x] Rendered representative XLSX workbooks with headless LibreOffice Calc, including multiline headings, repeated page titles and footers, numeric formatting, merged titles and hidden columns. Smoke-tested XLSB rendering.
+- [x] Simulated a blocked JDBC read, separate driver cancellation, queued work and timeout handling. See [ShutdownBenchmark](benchmarks/ShutdownBenchmark.java).
+- [ ] Interactive checks in desktop Excel, prioritizing XLSX. Check repair prompts, scrolling with frozen panes, filtering, print preview and reopening saved reports.
 - [ ] Production JDBC unblock and deployment latency measurements with realistic cursor and network delays. The library never owns cancellation state or forces worker termination.
-- [ ] Consider configurable column visibility and sampled-width defaults in INI. Java supplies sampled widths now. Retain the narrow column-only grammar.
 
 ## Streaming and style API follow-up
 

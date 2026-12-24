@@ -8,6 +8,7 @@ mkdir -p target/examples
 javac -encoding UTF-8 -cp target/classes -d target/examples examples/*.java
 export CLASSPATH=target/examples:target/classes
 java -Xmx32m StreamingStyleReport 1000001 XLSX
+java ThemeReport
 java SharedStyleReport
 java ComponentReport
 java HybridReport
@@ -17,6 +18,9 @@ java -Xmx32m StreamingReport XLSB 5000 TEMP_FILE
 
 | Source | What to try |
 |---|---|
+| [ThemeReport](ThemeReport.java) | Workbook and sheet themes, named components, [report.ini](report.ini), visibility, diagnostics and measurement |
+| [JdbcStreamingReport](JdbcStreamingReport.java) | Read a forward-only caller-owned query while keeping IDs as text |
+
 | [StreamingStyleReport](StreamingStyleReport.java) | Single-use Java stream, automatic rollover, generated months, grouped styles and conditional text |
 | [SharedStyleReport](SharedStyleReport.java) | Reuse [ReportStyles](ReportStyles.java) in XLSX and XLSB, with mixed fonts and physical widths |
 | [ComponentReport](ComponentReport.java) | A reusable title, a multiline header, [INI defaults](global.ini), bounded width sampling and a conditional footer. Pass an argument to show the footer. |
@@ -29,3 +33,7 @@ java -Xmx32m StreamingReport XLSB 5000 TEMP_FILE
 | [StreamingReport](StreamingReport.java) | Generated iterator, final count and optional delivery mode |
 
 Keep cursors open until the write finishes. Use a separate job per request. HTTP streams may already contain bytes on error.
+
+## Cancelling a blocked cursor
+
+Submit `jobs.submit(check -> JdbcStreamingReport.write(query, path, check))` with a dedicated statement. Keep the connection and statement open through worker exit. The example closes the result set. Configure driver timeouts and streaming fetch settings before execution. On shutdown call `jobs.requestStop()`, dispatch supported `query.cancel()` calls on a separate control executor, then call `jobs.shutdown(5, TimeUnit.SECONDS)`. A false result means jobs are still active. Do not reuse a statement until the worker and cancellation operation have ended. Future cancellation alone cannot wake blocked I/O. Test real driver behavior before deployment.

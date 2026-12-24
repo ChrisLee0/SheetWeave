@@ -7,6 +7,29 @@ final class ColumnWidths {
     private static final int DIGIT = 7;
     private static final int PADDING = 5;
 
+    static final class Sample {
+        final int rows;
+        final double min, max;
+
+        Sample(int rows, double min, double max) {
+            check(rows>=1 && rows<=10000 && min>0 && min<=max, "Invalid auto width bounds");
+            rawForCharacters(max);
+            this.rows=rows;
+            this.min=min;
+            this.max=max;
+        }
+
+        static Sample parse(String value) {
+            if ("auto".equals(value)) return new Sample(100,8,60);
+            check(value.startsWith("auto(") && value.endsWith(")"),"Expected auto(rows,min,max)");
+            String[] args = value.substring(5,value.length()-1).split(",",-1);
+            check(args.length==3,"Expected auto(rows,min,max)");
+            return new Sample(Integer.parseInt(args[0].trim()),number(args[1]),number(args[2]));
+        }
+
+        double width(double longest) { return rawForCharacters(Math.max(min,Math.min(max,longest+2))); }
+    }
+
     static double parse(String width) {
         String s = width.trim().toLowerCase(java.util.Locale.ROOT);
         if (s.endsWith("raw")) return raw(number(s.substring(0,s.length()-3)));

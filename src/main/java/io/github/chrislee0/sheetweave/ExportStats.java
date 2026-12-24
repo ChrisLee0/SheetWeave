@@ -7,9 +7,16 @@ public final class ExportStats {
     /** Workbook registry counts, including built-ins. Formats count custom formats only. */
     public final int fonts, fills, borders, numberFormats;
     public final String phase;
+    /** Empty unless measure() was enabled. Keys are rows, layout (when used) and finalizing. */
+    public final java.util.Map<String, PhaseStats> phases;
+    public final long styleCacheHits, styleCacheMisses;
 
     ExportStats(WorkbookWriter book, String phase) {
         this.phase = phase;
+        ExportMetrics metrics = book.metrics;
+        phases = metrics==null ? java.util.Collections.emptyMap() : metrics.snapshot();
+        styleCacheHits = metrics==null ? 0 : metrics.hits;
+        styleCacheMisses = metrics==null ? 0 : metrics.misses;
         rows = book.rowCount;
         cells = book.cellCount;
         sheets = book.names.size();

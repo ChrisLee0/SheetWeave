@@ -74,3 +74,25 @@ Compile [StyleBenchmark.java](StyleBenchmark.java) against both 34a7c4b and the 
 Each run produced 1,464,227 bytes and three styles. Time varies with host load. Prefer column defaults on a fixed schema.
 
 [StreamingStyleReport](../examples/StreamingStyleReport.java) wrote 1,000,001 data rows × 15 columns from a Java stream to an OutputStream at `-Xmx32m`. Both formats produced two sheets and six styles. A single run produced 56,664,785 XLSX bytes in 8,357 ms and 11,399,754 XLSB bytes in 2,480 ms. These checks exclude database and network latency. The heap setting is a cap, not measured peak usage.
+
+## XLSX measurements and shutdown
+
+The current [WideBenchmark](WideBenchmark.java) enables `measure()`. One Zulu 8u442 run with `-Xmx32m`, 100,000 rows, 42 columns and a 100-row sample wrote 15,268,452 bytes in 1,978 ms.
+
+| Phase | Wall time (ms, truncated) | Highest sampled JVM heap (bytes) | Samples |
+| --- | ---: | ---: | ---: |
+| Layout | 5 | 4,517,248 | 2 |
+| Rows | 1,968 | 10,035,264 | 101 |
+| Finalizing | 1 | 6,593,728 | 2 |
+
+These sparse JVM-wide measurements can miss peaks. They do not isolate this export. A separate 1,000,001-row XLSX stream with 15 columns at the same heap setting took 8,219 ms and produced two worksheets, six styles and 56,664,785 bytes. The StyleBenchmark rerun measured 16, 64 and 89 allocated bytes per cell in variants 0, 1 and 2. Adding a role reference to Cell increased allocations in the two inline cases by 8 bytes per cell on this JVM. Prefer field styles for large tables.
+
+```sh
+mkdir -p target/bench
+javac -encoding UTF-8 -cp target/classes -d target/bench examples/*.java benchmarks/*.java
+java -Xmx32m -cp target/classes:target/bench WideBenchmark 100000 sampled
+java -Xmx32m -cp target/classes:target/bench StreamingStyleReport 1000001 XLSX
+java -Xmx32m -cp target/classes:target/bench ShutdownBenchmark
+```
+
+[ShutdownBenchmark](ShutdownBenchmark.java) uses a simulated forward-only JDBC cursor. A blocked read prevents a 1 ms shutdown deadline from succeeding. Dispatching cancellation on a separate executor with 50 ms simulated delay took 54 ms through cleanup in one run. Measure against the actual driver, database and network before setting a deployment timeout.

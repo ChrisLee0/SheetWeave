@@ -78,6 +78,25 @@ try (java.util.stream.Stream<Integer> source =
 }
 ```
 
+## Themes and page components
+
+Start with XLSX for reports people open in office applications. See [ThemeReport](examples/ThemeReport.java) for shared roles, local overrides, width sampling and hidden columns.
+
+```java
+Theme company = theme()
+    .body(style().font("Arial").fontSize(11))
+    .header(style().background("#17365D").color("white"))
+    .role("amount", style().decimal(2).right());
+
+workbook(pagedSheet("Sales", 1_000_000, java.util.Arrays.asList(1, 2, 3),
+    field("Amount", (Integer n) -> n * 12.5).role("amount").width(16))
+    .pageHeader(component("title", ctx -> row("Sales / " + ctx.page)))
+    .freeze(0, 2).filter(2))
+    .theme(company).measure().write(java.nio.file.Paths.get("sales.xlsx"));
+```
+
+Use [debug events and measurements](docs/API.md#themes-and-diagnostics) to investigate a layout. The [JDBC example](examples/JdbcStreamingReport.java) streams an open cursor. Always omit sensitive fields with `whenField` before export. Hiding a column leaves its data in the file.
+
 ## Migration
 
 This revision removes external report templates, stylesheet parsing, schema generation and template caches. Move conditions, loops, expressions and component parameters into Java methods. Keep `Details`, `RowBlock`, `Cell`, `ExcelFormat` and direct report callbacks where useful. Only column defaults can come from INI. The workbook's native package syntax is unchanged.

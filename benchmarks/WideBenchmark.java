@@ -18,7 +18,7 @@ public class WideBenchmark {
         Iterable<Integer> source = () -> IntStream.range(0,n).iterator();
         ExportStats stats = workbook(pagedSheet("Report",1000000,source,cols).freeze(0,1))
             .columnProfiles(ColumnProfile.load("examples/global.ini"))
-            .cancellationCheck(() -> {})
+            .measure().cancellationCheck(() -> {})
             .write(new OutputStream() {
                 public void write(int b) {}
                 public void write(byte[] b, int off, int len) {}
@@ -28,5 +28,7 @@ public class WideBenchmark {
         long gc = ManagementFactory.getGarbageCollectorMXBeans().stream().mapToLong(b -> b.getCollectionTime()).sum();
         System.out.printf("rows=%d sheets=%d bytes=%d styles=%d ms=%d gcMs=%d%n",
             n,stats.sheets,stats.bytes,stats.styles,stats.elapsedMillis,gc);
+        stats.phases.forEach((phase, p) -> System.out.printf("%s ms=%d sampledHeap=%d samples=%d%n",
+            phase,p.elapsedNanos/1000000,p.sampledPeakHeapBytes,p.samples));
     }
 }

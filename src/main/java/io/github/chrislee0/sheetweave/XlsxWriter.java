@@ -121,7 +121,9 @@ public final class XlsxWriter extends WorkbookWriter {
             }
             if (!columns.isEmpty()) {
                 emit("<cols>");
-                columns.forEach((i,w)->emit("<col min='"+i+"' max='"+i+"' width='"+w+"' customWidth='1'/>"));
+                columns.forEach((i,w)->emit("<col min='"+i+"' max='"+i+"'"
+                    +(w==0 ? "" : " width='"+w+"' customWidth='1'")
+                    +(hiddenColumns.contains(i) ? " hidden='1'" : "")+"/>"));
                 emit("</cols>");
             }
             emit("<sheetData>");

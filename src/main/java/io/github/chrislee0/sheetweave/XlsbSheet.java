@@ -34,7 +34,8 @@ final class XlsbSheet extends SheetData {
         if (!columns.isEmpty()) {
             out.empty(0x186); // BrtBeginColInfos
             columns.forEach((i,w) -> out.header(0x3c,18).u32(i-1).u32(i-1)
-                .u32((int)Math.ceil(w*256)).u32(0).u16(2));
+                .u32(w==0 ? 2340 : (int)Math.ceil(w*256)).u32(0)
+                .u16((w==0 ? 0 : 2) | (hiddenColumns.contains(i) ? 1 : 0)));
             out.empty(0x187);
         }
         out.empty(0x91); // BrtBeginSheetData

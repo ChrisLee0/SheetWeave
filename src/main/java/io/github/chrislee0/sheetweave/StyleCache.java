@@ -8,12 +8,19 @@ final class StyleCache {
     private static final int LIMIT = 2048;
     private final IdentityHashMap<Prepared,IdentityHashMap<Style,Prepared>> layers = new IdentityHashMap<>();
     private int size;
+    private final ExportMetrics metrics;
+
+    StyleCache(ExportMetrics metrics) { this.metrics=metrics; }
 
     Prepared overlay(Prepared base, Style layer) {
         if (layer == null || layer.values.isEmpty()) return base;
         IdentityHashMap<Style,Prepared> choices = layers.get(base);
         Prepared result = choices == null ? null : choices.get(layer);
-        if (result != null) return result;
+        if (result != null) {
+            if (metrics!=null) metrics.hits++;
+            return result;
+        }
+        if (metrics!=null) metrics.misses++;
         Map<String,String> values = layer.values;
         if (!base.base.isEmpty()) {
             values = new HashMap<>(base.base);

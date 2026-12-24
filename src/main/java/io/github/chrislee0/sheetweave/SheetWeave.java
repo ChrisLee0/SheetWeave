@@ -23,7 +23,7 @@ public final class SheetWeave {
         return new SheetSpec(name, (book, setup) -> {
             Sheet sheet = book.sheet(name);
             setup.accept(sheet);
-            sheet.blocks(body);
+            sheet.pageBlocks(body);
         });
     }
 
@@ -44,6 +44,19 @@ public final class SheetWeave {
     }
 
     public static Cell cell(Object value) { return Cell.of(value); }
+    public static Theme theme() { return Theme.theme(); }
+    public static RowBlock component(String name, Component component) {
+        Objects.requireNonNull(component);
+        return new RowBlock(lane -> {
+            RowBlock block = Objects.requireNonNull(component.render(new RenderContext(lane)),"Missing component result");
+            return block.open(lane);
+        }).named(name);
+    }
+
+    /** Omit a column without evaluating its factory or fetching any data. */
+    public static <T> FieldGroup<T> whenField(boolean show, Supplier<Field<T>> factory) {
+        return show ? fields(factory.get()) : fields();
+    }
     public static Style style() { return Style.EMPTY; }
     public static Style compose(Style... styles) { return Style.compose(styles); }
     public static RowBlock row(Object... cells) { return RowBlock.row(cells); }

@@ -19,9 +19,11 @@ public abstract class WorkbookWriter implements Closeable {
     }
     final ZipOutputStream zip;
     ColumnProfile[] profiles = {};
-    Style theme = SheetWeave.style();
+    Theme theme = Theme.theme();
     Runnable cancellation;
     Consumer<ExportStats> progress;
+    RenderTrace trace;
+    ExportMetrics metrics;
     final long startedAt = System.nanoTime();
     long rowCount, cellCount, bytes, lastProgress;
     final Styles styles = new Styles();
@@ -30,6 +32,7 @@ public abstract class WorkbookWriter implements Closeable {
 
     final void rowWritten() {
         rowCount++;
+        if (metrics!=null && (rowCount & 1023)==0) metrics.sample();
         checkpoint();
         if (progress != null && (rowCount == 1 || (rowCount & 255) == 0)
                 && System.nanoTime()-lastProgress >= 100000000L) {
@@ -193,11 +196,13 @@ public abstract class WorkbookWriter implements Closeable {
         if (closed) return;
         try {
             checkpoint();
+            if (metrics!=null) metrics.start("finalizing");
             if (progress != null) progress.accept(new ExportStats(this,"finalizing"));
             check(current != null, "At least one sheet is required");
             current.finish();
             check(firstVisible() >= 0, "At least one visible sheet is required");
             lists.finish(this);
+            if (trace!=null) for (ColumnProfile profile : profiles) profile.unused(trace);
             part("_rels/.rels", RELS+link(1,"officeDocument","xl/workbook"+extension)
                 +(properties.isEmpty()?"":link(2,"custom-properties","docProps/custom.xml"))+"</Relationships>");
             StringBuilder types = new StringBuilder("<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'>"

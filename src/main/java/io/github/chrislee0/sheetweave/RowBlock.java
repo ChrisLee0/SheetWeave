@@ -9,22 +9,36 @@ public final class RowBlock {
 
     private final RowFlow.Plan source;
     private final Style body, header;
+    private final String role;
 
-    RowBlock(RowFlow.Plan plan) { this(plan,Style.EMPTY,Style.EMPTY); }
-    private RowBlock(RowFlow.Plan source, Style body, Style header) {
+    RowBlock(RowFlow.Plan plan) { this(plan,Style.EMPTY,Style.EMPTY,null); }
+    private RowBlock(RowFlow.Plan source, Style body, Style header, String role) {
+        this.role=role;
         this.source=source;
         this.body=body;
         this.header=header;
-        plan = body == Style.EMPTY && header == Style.EMPTY ? source :
-            lane -> source.open(lane.styled(body,header));
+        plan = role==null && body == Style.EMPTY && header == Style.EMPTY ? source :
+            lane -> source.open(lane.styled(role==null ? body : lane.sheet.theme.style(role).derive(body),header));
+    }
+
+    RowFlow.Cursor open(RowFlow.Lane lane) { return plan.open(lane); }
+
+    /** A named scope also identifies failures and debug ranges. */
+    public RowBlock named(String name) {
+        String key = Theme.name(name);
+        return new RowBlock(lane -> lane.openNamed(key,source),body,header,role);
+    }
+
+    public RowBlock role(String name) {
+        return new RowBlock(source,body,header,Theme.name(name));
     }
 
     public RowBlock style(Style... styles) { return bodyStyle(styles); }
     public RowBlock bodyStyle(Style... styles) {
-        return new RowBlock(source,body.derive(styles),header);
+        return new RowBlock(source,body.derive(styles),header,role);
     }
     public RowBlock headerStyle(Style... styles) {
-        return new RowBlock(source,body,header.derive(styles));
+        return new RowBlock(source,body,header.derive(styles),role);
     }
 
     public static RowBlock row(Object... cells) {
@@ -63,7 +77,7 @@ public final class RowBlock {
                 line.height(points);
                 return true;
             };
-        },body,header);
+        },body,header,role);
     }
 
     static <T> RowBlock each(Iterable<T> source, java.util.function.Function<? super T,RowBlock> mapper) {
@@ -113,6 +127,10 @@ public final class RowBlock {
 
     static void write(Sheet sheet, int first, RowBlock[] blocks) {
         RowFlow.Lane lane = new RowFlow.Lane(sheet,0,TableLayout.MAX_COLUMNS);
-        RowFlow.write(sheet, first, RowFlow.drain(planOf(blocks).open(lane),lane), true);
+        ExportMetrics metrics = sheet.book.metrics;
+        if (metrics!=null) metrics.start("layout");
+        RowFlow.Cursor cursor = RowFlow.drain(planOf(blocks).open(lane),lane);
+        if (metrics!=null) metrics.start("rows");
+        RowFlow.write(sheet, first, cursor, true);
     }
 }

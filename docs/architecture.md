@@ -68,3 +68,9 @@ Lengths converts absolute units. ColumnWidths resolves each fixed width before s
 FieldSpec expands either a field or a group before source iteration. A styled RowBlock passes scope to a lane sharing the existing placement grid. Each table resolves INI by logical and physical sheet names and prepares column styles for odd and even rows. Sampled rows retain their extracted values and, when needed, style choices so callbacks run once.
 
 SheetData.Prepared holds style IDs by value kind. A sheet-local StyleCache uses the prepared base and immutable overlay identities as keys and resets at 2,048 combinations. A cache reset never removes workbook style records. One-off style objects lose this optimization. Reuse named styles and keep the number of distinct final property sets bounded. The standard detail path takes raw values. Inline Cell objects retain style references and reuse prepared combinations for non-link data cells. Merged cells and native links keep the full rendering path.
+
+## Per-export state and observability
+
+Theme resolution overlays immutable workbook and sheet values before opening blocks. Each occurrence receives a read-only RenderContext. Page decorations share the layout pass so column widths and visibility are known before the first write. Inferred filters measure only the body. One sheet owns physical column visibility. Both encoders receive the same hidden set.
+
+A RenderTrace belongs to one writer. It tracks matched rule identities and the bounds of active named cursors. No cell history is retained. ExportMetrics records phase transitions and infrequent JVM heap samples on the writer thread. Neither feature starts a thread or stores state in a profile.

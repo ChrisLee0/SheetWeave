@@ -10,13 +10,42 @@ public final class Sheet {
     final WorkbookWriter book;
     final String name;
     String logicalName;
-    final StyleCache styleCache = new StyleCache();
+    int page = 1;
+    RowBlock pageHeader, pageFooter;
+
+    Theme theme;
+    final StyleCache styleCache;
     Style bodyStyle = Style.EMPTY, headerStyle = Style.EMPTY;
     final Map<Integer,Style> columnStyles = new HashMap<>();
     final Map<String,Style> idStyles = new HashMap<>();
     final Set<Integer> explicitWidths = new HashSet<>();
     final Map<String,Double> byId = new HashMap<>();
+    private final Map<Integer,Boolean> visibilityByColumn = new HashMap<>();
+    final Map<String,Boolean> visibilityById = new HashMap<>();
+    private final Set<Integer> explicitVisibility = new HashSet<>();
     private int defaultHeight;
+
+    public Sheet hideColumns(int first, int last, boolean hidden) {
+        ensureOpen();
+        check(!started && first>=1 && first<=last && last<=MAX_COLUMNS, "Invalid or late column range");
+        for (int i=first; i<=last; i++) {
+            visibilityByColumn.put(i,hidden);
+            explicitVisibility.add(i);
+        }
+        return this;
+    }
+
+    void columnVisibility(int column, String id, Boolean javaValue, String profileValue) {
+        Boolean value = visibilityById.getOrDefault(id,javaValue);
+        if (value == null && profileValue != null) value = Boolean.valueOf(profileValue);
+        if (value == null || explicitVisibility.contains(column)) return;
+        check(!started,"Late column visibility");
+        Boolean old = visibilityByColumn.putIfAbsent(column,value);
+        if (old != null && !old.equals(value))
+            throw new SheetWeaveException("Conflicting visibility for column "+column+" on sheet "+name);
+    }
+    boolean isHidden(int column) { return Boolean.TRUE.equals(visibilityByColumn.get(column)); }
+    double resolvedWidth(int column) { return columns.getOrDefault(column,0d); }
 
     public Sheet header(Style style, Header... headers) {
         return header(style.values,headers);
@@ -42,6 +71,8 @@ public final class Sheet {
         this.book = book;
         name = book.names.get(book.names.size()-1);
         logicalName = name;
+        theme = book.theme;
+        styleCache = new StyleCache(book.metrics);
         this.data = data;
     }
 
@@ -289,8 +320,15 @@ public final class Sheet {
     private void start() {
         if (started) return;
         started=true;
+        visibilityByColumn.forEach((column,hidden) -> {
+            if (hidden) {
+                data.hiddenColumns.add(column);
+                // Zero marks an unspecified width when emitting visibility alone.
+                columns.putIfAbsent(column,0d);
+            }
+        });
         data.start(gridlines, x, y, columns);
-        columns.clear();
+        if (book.trace==null) columns.clear();
     }
 
     // Only retain spans that still need perimeter cells in later rows.
@@ -350,6 +388,35 @@ public final class Sheet {
 
     void height(int r,int points) { advance(r); height=points; }
 
+    void pageBlocks(RowBlock body) {
+        if (pageHeader==null && pageFooter==null) {
+            blocks(body);
+            return;
+        }
+        // A merged page title or totals row must not expand the inferred filter.
+        RowBlock content = data.filterEnabled && data.filter==null ? filteredBody(body) : body;
+        if (pageHeader==null) blocks(content,pageFooter);
+        else if (pageFooter==null) blocks(pageHeader,content);
+        else blocks(pageHeader,content,pageFooter);
+    }
+
+    private RowBlock filteredBody(RowBlock body) {
+        return new RowBlock(lane -> {
+            RenderTrace.Bounds area = new RenderTrace.Bounds(null);
+            RowFlow.Cursor cursor = body.open(lane.measured(area));
+            return line -> {
+                if (cursor.next(line)) return true;
+                if (area.right<0) data.filterEnabled=false;
+                else {
+                    int first = data.header<0 ? area.top : data.header;
+                    check(first>=area.top && first<=area.bottom,"Filter header outside page body");
+                    data.filter = Range.parse(SheetData.ref(first,area.left)+":"+SheetData.ref(area.bottom,area.right));
+                }
+                return false;
+            };
+        });
+    }
+
     /** Append blocks vertically. Horizontal groups consume one row per active lane. */
     public Sheet blocks(RowBlock... blocks) {
         ensureOpen();
@@ -408,7 +475,7 @@ public final class Sheet {
                 appendCell(c,value,style.base,1,1);
                 return;
             }
-            preparedCellValue(r,c,cell.value,cell.apply(style,styleCache));
+            preparedCellValue(r,c,cell.value,cell.apply(style,styleCache,theme));
         } else {
             preparedCellValue(r,c,value,style);
         }
@@ -426,7 +493,7 @@ public final class Sheet {
         String target=null;
         if (v instanceof Cell) {
             Cell cell = (Cell) v;
-            style = cell.merge(style);
+            style = cell.merge(style,theme);
             target=cell.target;
             if (target!=null) {
                 if (data.links==null) data.links=new NativeLinks();

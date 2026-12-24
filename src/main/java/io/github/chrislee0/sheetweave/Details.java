@@ -13,7 +13,8 @@ public final class Details<T> {
     private final Map<String,String> headerStyle = new HashMap<>();
 
     private static final class Column<T> {
-        String id;
+        String id, groupRole, role;
+        Boolean hidden;
         Style defaults = Style.EMPTY;
         List<Function<? super T,Style>> rules = Collections.emptyList();
 
@@ -66,6 +67,9 @@ public final class Details<T> {
         column(Header.of(title),field.getter);
         Column<T> c = columns.get(columns.size()-1);
         c.id = field.id;
+        c.role = field.role;
+        c.groupRole = group == null ? null : group.role;
+        c.hidden = field.hidden != null || group == null ? field.hidden : group.hidden;
         c.min = field.min;
         c.max = field.max;
         c.sample = field.sample;
@@ -178,7 +182,6 @@ public final class Details<T> {
     private Plan plan(Iterable<? extends T> source) {
         Set<String> ids = new HashSet<>();
         List<Column<T>> layout = new ArrayList<>();
-        int n = 0;
         boolean hasRules = false;
         for (Column<T> c : columns) {
             if (c.id != null && !ids.add(c.id))
@@ -192,21 +195,22 @@ public final class Details<T> {
             }
             Column<T> copy = new Column<>(c.header, c.getter, title, body);
             copy.id = c.id;
+            copy.role = c.role;
+            copy.groupRole = c.groupRole;
+            copy.hidden = c.hidden;
             copy.defaults = bodyStyle.derive(c.defaults);
             copy.rules = c.rules;
             hasRules |= !copy.rules.isEmpty();
             copy.min = c.min;
             copy.max = c.max;
             copy.sample = c.sample;
-            n = Math.max(n,c.sample);
             layout.add(copy);
         }
         check(!layout.isEmpty() && layout.size() <= TableLayout.MAX_COLUMNS,"Invalid detail column count");
-        check((long)n * layout.size() <= 250000, "Width sample exceeds 250000 cells");
         boolean dynamic = hasRules;
         RowBands palette = bands.copy();
         Map<Integer,Dropdown> rules = new LinkedHashMap<>(dropdowns);
-        int titlePoints = headerHeight, bodyPoints = rowHeight, samples = n;
+        int titlePoints = headerHeight, bodyPoints = rowHeight;
         return lane -> {
             lane.fit(layout.size());
             Sheet sheet = lane.sheet;
@@ -215,39 +219,65 @@ public final class Details<T> {
             List<Map<String,String>> odd = new ArrayList<>(), even = new ArrayList<>();
             List<Map<String,String>> titles = new ArrayList<>();
             double[] widths = new double[layout.size()];
+            ColumnWidths.Sample[] sizing = new ColumnWidths.Sample[layout.size()];
+            int largest = 0, headingHeight = titlePoints;
             for (int i = 0; i < layout.size(); i++) {
                 book.checkpoint();
                 Column<T> col = layout.get(i);
-                Map<String,String> heading = new HashMap<>();
-                heading.put("font-weight","bold");
-                heading.putAll(lane.header.values);
-                heading.putAll(col.title);
-                titles.add(heading);
-                Object label = col.header.label;
-                String text = String.valueOf(label instanceof Cell ? ((Cell)label).value : label);
-                Map<String,String> style = new HashMap<>();
-                for (ColumnProfile profile : book.profiles)
-                    profile.apply(sheet.logicalName,sheet.name,text,col.id,style,matches.computeIfAbsent(profile,k -> new HashSet<>()));
-                style.putAll(book.theme.values);
-                style.putAll(lane.body.values);
-                style.putAll(col.defaults.values);
-                Style range = sheet.columnStyles.get(lane.offset+i+1);
-                if (range != null) style.putAll(range.values);
-                Style named = sheet.idStyles.get(col.id);
-                if (named != null) style.putAll(named.values);
-                style.putAll(col.body);
-                String raw = style.remove("width");
-                if (col.sample > 0) widths[i] = display(text);
-                else {
-                    double w = col.header.raw;
-                    if (w == 0 && raw != null && (col.body.containsKey("width") || !sheet.explicitWidths.contains(lane.offset+i+1)))
-                        w = Double.parseDouble(raw);
-                    if (col.id != null && sheet.byId.containsKey(col.id)) w = sheet.byId.get(col.id);
-                    if (w != 0) sheet.headerWidth(lane.offset+i+1,w);
-                }
-                odd.add(palette.apply(style,true));
-                even.add(palette.apply(style,false));
+                try {
+                    Map<String,String> heading = new HashMap<>();
+                    heading.put("font-weight","bold");
+                    heading.putAll(sheet.theme.header.values);
+                    heading.putAll(lane.header.values);
+                    heading.putAll(col.title);
+                    titles.add(heading);
+                    Object label = col.header.label;
+                    String text = String.valueOf(label instanceof Cell ? ((Cell)label).value : label);
+                    if (text.indexOf('\n')>=0 || text.indexOf('\r')>=0) {
+                        heading.putIfAbsent("-excel-wrap-text","true");
+                        Map<String,String> resolved = label instanceof Cell
+                            ? ((Cell)label).merge(heading,sheet.theme) : heading;
+                        if (titlePoints==0 && "true".equals(resolved.get("-excel-wrap-text"))) {
+                            int lines = text.split("\\r\\n|\\r|\\n",-1).length;
+                            double size = Double.parseDouble(Styles.fontSize(resolved.getOrDefault("font-size","11pt")));
+                            int estimate = (int)Math.ceil(1.4*size*lines);
+                            headingHeight = Math.max(headingHeight,Math.min(409,estimate));
+                        }
+                    }
+                    Map<String,String> style = new HashMap<>();
+                    for (ColumnProfile profile : book.profiles)
+                        profile.apply(sheet.logicalName,sheet.name,text,col.id,style,matches.computeIfAbsent(profile,k -> new HashSet<>()),book.trace);
+                    style.putAll(sheet.theme.body.values);
+                    style.putAll(lane.body.values);
+                    if (col.groupRole != null) style.putAll(sheet.theme.style(col.groupRole).values);
+                    style.putAll(col.defaults.values);
+                    Style range = sheet.columnStyles.get(lane.offset+i+1);
+                    if (range != null) style.putAll(range.values);
+                    Style named = sheet.idStyles.get(col.id);
+                    if (named != null) style.putAll(named.values);
+                    if (col.role != null) style.putAll(sheet.theme.style(col.role).values);
+                    style.putAll(col.body);
+                    int position = lane.offset+i+1;
+                    sheet.columnVisibility(position,col.id,col.hidden,style.remove("hidden"));
+                    String raw = style.remove("width");
+                    Double byId = sheet.byId.get(col.id);
+                    if (byId != null) sheet.headerWidth(position,byId);
+                    else if (col.sample > 0) sizing[i] = new ColumnWidths.Sample(col.sample,col.min,col.max);
+                    else if (col.header.raw > 0) sheet.headerWidth(position,col.header.raw);
+                    else if (raw != null && (col.body.containsKey("width") || !sheet.explicitWidths.contains(position))) {
+                        if (raw.startsWith("auto")) sizing[i] = ColumnWidths.Sample.parse(raw);
+                        else sheet.headerWidth(position,Double.parseDouble(raw));
+                    }
+                    if (sizing[i] != null) {
+                        largest = Math.max(largest,sizing[i].rows);
+                        widths[i] = display(text);
+                    }
+                    odd.add(palette.apply(style,true));
+                    even.add(palette.apply(style,false));
+                } catch (RuntimeException ex) { throw lane.failure(ex,-1,lane.offset+i,col.id); }
             }
+            int samples = largest, resolvedHeight = headingHeight;
+            check((long)samples * layout.size() <= 250000, "Width sample exceeds 250000 cells");
             return new Cursor() {
                 final SheetData.Prepared[] oddStyles = SheetData.Prepared.row(odd);
                 final SheetData.Prepared[] evenStyles = SheetData.Prepared.row(even);
@@ -271,17 +301,18 @@ public final class Details<T> {
                         for (int i = 0; i < row.length; i++) {
                             if ((i & 63) == 0) book.checkpoint();
                             Column<T> c = layout.get(i);
-                            row[i] = c.getter.apply(item);
-                            if (dynamic) selected[i] = c.resolve(item, selected[i], sheet.styleCache);
-                            if (j < c.sample) widths[i] = Math.max(widths[i],display(row[i]));
+                            try {
+                                row[i] = c.getter.apply(item);
+                                if (dynamic) selected[i] = c.resolve(item, selected[i], sheet.styleCache);
+                                if (sizing[i]!=null && j < sizing[i].rows) widths[i] = Math.max(widths[i],display(row[i]));
+                            } catch (RuntimeException ex) { throw lane.failure(ex,-1,lane.offset+i,c.id); }
                         }
                         buffer.add(row);
                     }
                     for (int i = 0; i < layout.size(); i++) {
-                        Column<T> c = layout.get(i);
-                        if (c.sample == 0) continue;
-                        double chars = Math.max(c.min,Math.min(c.max,widths[i]+2));
-                        sheet.headerWidth(lane.offset+i+1, sheet.byId.getOrDefault(c.id,ColumnWidths.rawForCharacters(chars)));
+                        if (sizing[i] == null) continue;
+                        try { sheet.headerWidth(lane.offset+i+1, sizing[i].width(widths[i])); }
+                        catch (RuntimeException ex) { throw lane.failure(ex,-1,lane.offset+i,layout.get(i).id); }
                     }
                 }
 
@@ -290,11 +321,16 @@ public final class Details<T> {
                         check(line.row >= lane.grid.end(), "Table overlaps preceding rowspan");
                         for (int i=0;i<layout.size();i++) {
                             Column<T> col=layout.get(i);
-                            sheet.cell(line.row,lane.offset+i,col.header.label,titles.get(i),1,1);
+                            int physical=lane.offset+i;
+                            if (book.trace!=null) book.trace.sink.accept(Diagnostic.at(Diagnostic.Kind.COLUMN,
+                                lane,col.id,physical+1,SheetData.ref(line.row,physical)));
+                            try { sheet.cell(line.row,physical,col.header.label,titles.get(i),1,1); }
+                            catch (RuntimeException ex) { throw lane.failure(ex,line.row,physical,col.id); }
                         }
+                        if (lane.bounds!=null) lane.bounds.include(line.row,lane.offset,1,layout.size());
                         firstBody=line.row+1;
                         header=false;
-                        line.height(titlePoints);
+                        line.height(resolvedHeight);
                         return true;
                     }
                     Object[] cached = buffer.poll();
@@ -311,11 +347,14 @@ public final class Details<T> {
                     for (int i=0;i<layout.size();i++) {
                         if ((i & 63) == 0) book.checkpoint();
                         Column<T> column = layout.get(i);
-                        Object value = cached == null ? column.getter.apply(item) : cached[i];
-                        SheetData.Prepared selected = styles[i];
-                        if (dynamic && cached == null) selected = column.resolve(item,selected,sheet.styleCache);
-                        sheet.preparedCell(line.row, lane.offset+i, value, selected);
+                        try {
+                            Object value = cached == null ? column.getter.apply(item) : cached[i];
+                            SheetData.Prepared selected = styles[i];
+                            if (dynamic && cached == null) selected = column.resolve(item,selected,sheet.styleCache);
+                            sheet.preparedCell(line.row, lane.offset+i, value, selected);
+                        } catch (RuntimeException ex) { throw lane.failure(ex,line.row,lane.offset+i,column.id); }
                     }
+                    if (lane.bounds!=null) lane.bounds.include(line.row,lane.offset,1,layout.size());
                     line.height(bodyPoints);
                     return true;
                 }
@@ -324,7 +363,7 @@ public final class Details<T> {
         };
     }
 
-    private static int display(Object value) {
+    static int display(Object value) {
         if (value instanceof Cell) value = ((Cell)value).value;
         if (value == null) return 0;
         String text = value.toString();

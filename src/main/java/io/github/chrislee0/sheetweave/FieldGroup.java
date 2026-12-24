@@ -6,6 +6,12 @@ import java.util.*;
 public final class FieldGroup<T> extends FieldSpec<T> {
     private final List<Field<T>> fields = new ArrayList<>();
     Style body = Style.EMPTY, header = Style.EMPTY;
+    String role;
+    Boolean hidden;
+    public FieldGroup<T> role(String name) { role = Theme.name(name); return this; }
+    public FieldGroup<T> hidden() { return hidden(true); }
+    public FieldGroup<T> hidden(boolean value) { hidden = value; return this; }
+    public FieldGroup<T> visible() { return hidden(false); }
     double width;
 
     FieldGroup() {}

@@ -11,6 +11,7 @@ public final class ColumnProfile {
     public enum Whitespace { COLLAPSE, REMOVE }
     private static final Pattern SPACE = Pattern.compile("[\\p{javaWhitespace}\\p{Z}]+");
     private final Whitespace mode;
+    private final String fileName;
     private final Map<String,Map<String,Map<String,String>>> sections = new HashMap<>();
 
     public static ColumnProfile load(String file) throws IOException { return load(Paths.get(file)); }
@@ -23,6 +24,7 @@ public final class ColumnProfile {
 
     private ColumnProfile(BufferedReader input, Path file, Whitespace mode) throws IOException {
         this.mode = Objects.requireNonNull(mode);
+        fileName = file.getFileName().toString();
         String scope = "global";
         int line = 0;
         try {
@@ -57,6 +59,17 @@ public final class ColumnProfile {
     }
 
     void apply(String logical, String sheet, String title, String id, Map<String,String> result, Set<String> matched) {
+        apply(logical,sheet,title,id,result,matched,null);
+    }
+
+    void unused(RenderTrace trace) {
+        sections.forEach((section, rules) -> rules.forEach((key, rule) -> {
+            if (!trace.used.contains(rule)) trace.sink.accept(Diagnostic.unused(fileName,section,key));
+        }));
+    }
+
+    void apply(String logical, String sheet, String title, String id, Map<String,String> result,
+               Set<String> matched, RenderTrace trace) {
         String key = normalize(title);
         boolean found = false;
         String logicalKey = logical.toLowerCase(Locale.ROOT);
@@ -67,27 +80,37 @@ public final class ColumnProfile {
             if (rules == null) continue;
             if (!key.startsWith("@") && rules.containsKey(key)) {
                 result.putAll(rules.get(key));
+                if (trace!=null) trace.used.add(rules.get(key));
                 found = true;
             }
-            if (id != null && rules.containsKey("@"+id)) result.putAll(rules.get("@"+id));
+            if (id != null && rules.containsKey("@"+id)) {
+                result.putAll(rules.get("@"+id));
+                if (trace!=null) trace.used.add(rules.get("@"+id));
+            }
         }
         if (found && !matched.add(key)) throw bad("Ambiguous profile match for " + key);
     }
 
     private static Map<String,String> parse(String text) {
         Map<String,String> result = new HashMap<>();
-        boolean quoted = false;
+        boolean quoted = false, inside = false;
         int start = 0;
         for (int i = 0; i <= text.length(); i++) {
             char c = i == text.length() ? ',' : text.charAt(i);
             if (quoted && c == '\\' && i+1 < text.length() && text.charAt(i+1) == '"') i++;
             else if (c == '"') quoted = !quoted;
-            else if (!quoted && c == ',') {
+            else if (!quoted && c == '(') {
+                if (inside) throw bad("Nested width arguments");
+                inside = true;
+            } else if (!quoted && c == ')') {
+                if (!inside) throw bad("Unexpected )");
+                inside = false;
+            } else if (!quoted && !inside && c == ',') {
                 attribute(result, text.substring(start,i).trim());
                 start = i+1;
             }
         }
-        if (quoted) throw bad("Unclosed quote");
+        if (quoted || inside) throw bad("Unclosed quote or width arguments");
         return result;
     }
 
@@ -98,6 +121,11 @@ public final class ColumnProfile {
         String lower = value.toLowerCase(Locale.ROOT);
         if (eq < 0) {
             if (value.startsWith("\"")) key = "format";
+            else if (lower.startsWith("auto")) key = "width";
+            else if (lower.equals("hidden") || lower.equals("visible")) {
+                key = "hidden";
+                lower = Boolean.toString(lower.equals("hidden"));
+            }
             else if (lower.matches("left|right|center")) key = "align";
             else if (lower.matches("wrap|nowrap|bold|normal")) {
                 key = lower.matches("wrap|nowrap") ? "wrap" : "bold";
@@ -106,7 +134,15 @@ public final class ColumnProfile {
         }
         switch (key) {
             case "width":
-                value = Double.toString(ColumnWidths.parse(value));
+                if (lower.startsWith("auto")) {
+                    ColumnWidths.Sample.parse(lower);
+                    value = lower;
+                } else value = Double.toString(ColumnWidths.parse(value));
+                break;
+            case "visible": case "hidden":
+                if (!lower.matches("true|false")) throw bad("Expected true or false");
+                value = Boolean.toString(Boolean.parseBoolean(lower) == key.equals("hidden"));
+                key = "hidden";
                 break;
             case "font": case "font-family":
                 key = "font-family"; value = Styles.family(value); break;

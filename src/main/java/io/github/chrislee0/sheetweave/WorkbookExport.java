@@ -21,9 +21,20 @@ public final class WorkbookExport {
     private String password;
     private ColumnProfile[] profiles = {};
     private Runnable cancellation;
-    private Style theme = SheetWeave.style();
+    private Theme theme = Theme.theme();
     private java.util.function.Consumer<ExportStats> progress;
+    private java.util.function.Consumer<Diagnostic> debug;
     private ExportStats stats;
+    private boolean measured;
+
+    /** Opt in to phase timing, sampled JVM heap usage and style cache counters. */
+    public WorkbookExport measure() { measured=true; return this; }
+
+    /** Receive named ranges, resolved columns, unused INI rules and error locations. */
+    public WorkbookExport debug(java.util.function.Consumer<Diagnostic> observer) {
+        debug = Objects.requireNonNull(observer);
+        return this;
+    }
 
     public WorkbookExport columnProfiles(ColumnProfile... profiles) {
         Set<ColumnProfile> unique = new LinkedHashSet<>();
@@ -36,7 +47,8 @@ public final class WorkbookExport {
         return this;
     }
     public WorkbookExport theme(Style... defaults) { return theme(Style.compose(defaults)); }
-    public WorkbookExport theme(Style defaults) { theme = Objects.requireNonNull(defaults); return this; }
+    public WorkbookExport theme(Style defaults) { return theme(Theme.theme().body(defaults)); }
+    public WorkbookExport theme(Theme value) { theme = Objects.requireNonNull(value); return this; }
     public WorkbookExport cancellationCheck(Runnable check) { cancellation = Objects.requireNonNull(check); return this; }
     public WorkbookExport progress(java.util.function.Consumer<ExportStats> listener) {
         progress = Objects.requireNonNull(listener);
@@ -141,6 +153,8 @@ public final class WorkbookExport {
         book.theme = theme;
         book.cancellation = cancellation;
         book.progress = progress;
+        if (measured) book.metrics = new ExportMetrics();
+        if (debug!=null) book.trace = new RenderTrace(debug);
         try {
             properties.forEach(book::property);
             report.write(book);

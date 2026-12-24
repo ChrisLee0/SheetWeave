@@ -29,16 +29,18 @@ final class RowFlow {
 
     static final class Lane {
         final TableLayout grid;
-        final Style body, header;
+        final Style body, header, manual;
+        final String path;
+        final RenderTrace.Bounds bounds;
         private Map<Integer,Style> rowColumns;
         Map<String,String> rowStyle(int column) {
-            if (sheet.columnStyles.isEmpty()) return body.values;
+            if (sheet.columnStyles.isEmpty()) return manual.values;
             Style columnStyle = sheet.columnStyles.get(column);
-            if (columnStyle == null) return body.values;
+            if (columnStyle == null) return manual.values;
             if (rowColumns == null) rowColumns = new HashMap<>();
             Style style = rowColumns.get(column);
             if (style == null) {
-                style = columnStyle.derive(body);
+                style = sheet.theme.row.derive(columnStyle).derive(body);
                 rowColumns.put(column,style);
             }
             return style.values;
@@ -46,9 +48,12 @@ final class RowFlow {
         final Sheet sheet;
         final int offset, columns;
         Lane(Sheet sheet, int offset, int columns) {
-            this(sheet,offset,columns,new TableLayout(),sheet.bodyStyle,sheet.headerStyle);
+            this(sheet,offset,columns,new TableLayout(),sheet.bodyStyle,sheet.headerStyle,"",null);
         }
-        private Lane(Sheet sheet, int offset, int columns, TableLayout grid, Style body, Style header) {
+        private Lane(Sheet sheet, int offset, int columns, TableLayout grid, Style body, Style header, String path, RenderTrace.Bounds bounds) {
+            this.bounds=bounds;
+            this.path=path;
+            this.manual=sheet.theme.row.derive(body);
             this.grid=grid;
             this.body=body;
             this.header=header;
@@ -58,10 +63,41 @@ final class RowFlow {
         }
 
         Lane child(int offset, int columns) {
-            return new Lane(sheet,offset,columns,new TableLayout(),body,header);
+            return new Lane(sheet,offset,columns,new TableLayout(),body,header,path,bounds);
+        }
+        Lane measured(RenderTrace.Bounds area) {
+            return new Lane(sheet,offset,columns,grid,body,header,path,area);
         }
         Lane styled(Style bodyStyle, Style headerStyle) {
-            return new Lane(sheet,offset,columns,grid,body.derive(bodyStyle),header.derive(headerStyle));
+            return new Lane(sheet,offset,columns,grid,body.derive(bodyStyle),header.derive(headerStyle),path,bounds);
+        }
+
+        Cursor openNamed(String name, Plan plan) {
+            String nestedPath = path.isEmpty() ? name : path+"/"+name;
+            RenderTrace trace = sheet.book.trace;
+            RenderTrace.Bounds region = trace==null ? bounds : new RenderTrace.Bounds(bounds);
+            Lane nested = new Lane(sheet,offset,columns,grid,body,header,nestedPath,region);
+            Cursor cursor;
+            try { cursor = plan.open(nested); }
+            catch (RuntimeException ex) { throw nested.failure(ex,-1,-1,null); }
+            return line -> {
+                boolean more;
+                try { more = cursor.next(line); }
+                catch (RuntimeException ex) { throw nested.failure(ex,line.row,-1,null); }
+                if (!more && trace!=null)
+                    trace.sink.accept(Diagnostic.at(Diagnostic.Kind.COMPONENT,nested,null,0,region.range()));
+                return more;
+            };
+        }
+
+        RuntimeException failure(RuntimeException error,int row,int col,String id) {
+            if (error instanceof WriterFailure || error instanceof java.util.concurrent.CancellationException)
+                return error;
+            String ref = row < 0 || col < 0 ? null : SheetData.ref(row,col);
+            Diagnostic event = Diagnostic.at(Diagnostic.Kind.FAILURE,this,id,col+1,ref);
+            if (sheet.book.trace!=null) sheet.book.trace.failure(error,event);
+            if (error instanceof SheetWeaveException) ((SheetWeaveException)error).locate(event);
+            return error;
         }
 
         void fit(int end) { check(end<=columns,"Content exceeds lane columns"); }
@@ -117,7 +153,10 @@ final class RowFlow {
             int rows = value instanceof Cell ? ((Cell)value).rows : 1;
             int col = lane.grid.place(rows,cols);
             lane.fit(col+cols);
-            lane.sheet.cell(line.row, lane.offset+col, value, lane.rowStyle(lane.offset+col+1), rows, cols);
+            int physical = lane.offset+col;
+            if (lane.bounds!=null) lane.bounds.include(line.row,physical,rows,cols);
+            try { lane.sheet.cell(line.row,physical,value,lane.rowStyle(physical+1),rows,cols); }
+            catch (RuntimeException ex) { throw lane.failure(ex,line.row,physical,null); }
         }
     }
 

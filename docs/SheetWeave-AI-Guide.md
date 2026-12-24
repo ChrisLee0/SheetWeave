@@ -20,3 +20,9 @@ Use static final Style constants. Derivation is immutable. Use rich text for mul
 Follow [StreamingStyleReport](../examples/StreamingStyleReport.java). Prefer grouped fields for shared widths and static styles. Use typed lambdas for generated month columns. Return immutable style constants from styleBy and styleWhen. These callbacks select a style at export time. Avoid allocating a Cell for a color change. Compose once outside the row loop. Use columnStyle with stable IDs when the order can change. Paged INI sections inherit the logical sheet before explicit physical-page overrides.
 
 Consume sources once. Keep the transaction open and close the source in caller code. Pass a real OutputStream to write for default streaming. Never use build for a large report. Test cancellation, empty input, exact boundaries and output ownership.
+
+## Layout and review
+
+Start with XLSX. Open representative workbooks in an office application and inspect widths, visible content, merged titles, formats, filters and page boundaries. Use [ThemeReport](../examples/ThemeReport.java) for named styles and components. Use pageHeader and pageFooter for repeated worksheet rows. Account for title rows when freezing and filtering. Hide columns only for presentation. Omit restricted data with whenField. INI auto widths buffer a bounded prefix per page.
+
+Use debug for component ranges, field positions and unused rules. Avoid logging sensitive identifiers. Use measure for indicative phase timings, JVM heap samples and cache counters. See [JdbcStreamingReport](../examples/JdbcStreamingReport.java) for driver ownership.

@@ -14,6 +14,8 @@ public final class Cell {
         return this;
     }
     // The common case stores one immutable reference. Extra layers are resolved per sheet.
+    private String role;
+    public Cell role(String name) { role = Theme.name(name); return this; }
     private Style first;
     private Style[] more;
     private int count;
@@ -32,12 +34,14 @@ public final class Cell {
         return this;
     }
 
-    SheetData.Prepared apply(SheetData.Prepared base, StyleCache cache) {
+    SheetData.Prepared apply(SheetData.Prepared base, StyleCache cache, Theme theme) {
+        if (role != null) base = cache.overlay(base,theme.style(role));
         if (first != null) base = cache.overlay(base,first);
         for (int i=0;i<count;i++) base = cache.overlay(base,more[i]);
         return base;
     }
-    Map<String,String> merge(Map<String,String> base) {
+    Map<String,String> merge(Map<String,String> base, Theme theme) {
+        if (role != null) base = new Style(base).derive(theme.style(role)).values;
         if (first == null) return base;
         if (base.isEmpty() && count == 0) return first.values;
         Map<String,String> result = new HashMap<>(base);

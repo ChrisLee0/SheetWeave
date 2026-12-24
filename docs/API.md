@@ -72,6 +72,19 @@ try (java.util.stream.Stream<Integer> source =
 - `styleWhen(predicate, a,b)` and `styleBy(record -> ...)` run in declaration order during export. A null selection keeps existing styles. Sampling never repeats a callback. Return reusable constants. For rules that recalculate after spreadsheet edits use `conditionalFormat`.
 - Both Field and Style offer `date()`, `dateTime()`, `decimal(2)` and `percent(1)`. Style also offers `indent(2)`, `top()`, `verticalCenter()`, `bottom()`, `borderBottom("#17365D")` and the other three sides. Side colors override a general border color.
 
+Generated detail headings containing line breaks now wrap by default. When Details has no explicit heading height, SheetWeave estimates a height from the font size and line count, capped at 409 pt. Use `headerStyle(style().noWrap())` to opt out.
+
+## Themes and diagnostics
+
+[ThemeReport](../examples/ThemeReport.java) demonstrates immutable `theme().body(...).header(...).row(...).role("amount", ...)`. The three defaults target generated data, generated headings and ordinary functional rows respectively. `workbook(...).theme(company)` installs defaults. `sheet(...).theme(local)` overlays individual properties, including existing roles. For groups, fields, blocks and cells, `role("amount")` resolves before that object's explicit style. Unknown roles fail when used. `company.style("amount")` returns a reusable immutable style.
+
+Use `component("title", ctx -> row("Page " + ctx.page))` or `block.named("totals")`. The read-only context includes physical and logical sheet names, one-based page, path, format, theme, inherited styles and `measure`. Check `measure.fits(n)`, `firstColumn` and `availableColumns` within the current lane. `displayWidth(text)` estimates text units and `rawWidth("30mm")` converts lengths. The factory runs per occurrence when the plan opens. It should never scan the source.
+
+`pageHeader(...)` and `pageFooter(...)` repeat ordinary rows around each worksheet body, including empty exports. They appear in the grid. Leave room for these rows and the field heading under the worksheet limit. With one title row use `freeze(0,2).filter(2)`. Inferred filters exclude both decorations. Use repeatable sources for repeated blocks.
+
+- `debug(System.out::println)` emits resolved column positions, component bounding ranges, unmatched INI entries across the workbook and error locations where available. A matched but overridden rule counts as used. Layout and sampling failures can precede a physical row. Events omit cell values but metadata such as field IDs may be sensitive. Callbacks are synchronous. User getter exceptions propagate unchanged.
+- `measure()` fills `ExportStats.phases` with cumulative `elapsedNanos`, `samples` and `sampledPeakHeapBytes`. The layout phase covers opening functional blocks and sampling. Rows includes setup and iteration. Finalizing covers closing the workbook package. Later transfer, publication and encryption work falls outside these timings. JVM heap samples at transitions, snapshots and every 1,024 rows include other jobs and can miss spikes. `styleCacheHits` and `styleCacheMisses` count prepared overlays. Measurements are disabled by default.
+
 ## INI defaults
 
 ```ini
@@ -90,6 +103,10 @@ Load UTF-8 paths with `columnProfiles(ColumnProfile.load("global.ini"), ColumnPr
 Header keys match the entire title after Locale.ROOT case folding and whitespace collapse, including tabs and newlines. Use `ColumnProfile.load(path, ColumnProfile.Whitespace.REMOVE)` to remove whitespace entirely. The visible header stays intact. A matching rule cannot bind two indistinguishable headers. Unused rules are fine. Sheet names are case insensitive. Exact @IDs override title properties in the same section. The physical page name includes any page suffix.
 
 Each property resolves in order, with later settings winning. Within each profile, apply [global], then the logical sheet name such as [Details], then the physical page such as [Details 2]. Later files overlay earlier files. **Migration** — paged sheets now inherit logical defaults. Set explicit page overrides where needed. Java theme, field and inline cell follow, including explicit false, General format and auto width. A Java sheet range suppresses INI width. Java ID width overrides a field width. Width affects the physical column. Body alignment, bold, wrapping and Excel formats leave headings unchanged. A display code does not parse a string into a date.
+
+See [report.ini](../examples/report.ini). `auto` means `auto(100,8,60)` with a row count and min/max character widths. `width=auto(50,10,32)` samples each page separately. Fixed Java widths suppress INI sampling. The sample budget uses the largest effective prefix times all table columns.
+
+`hidden`, `visible`, `hidden=true` and `visible=false` control visibility. Later scopes win in this order — INI, field group, field, `columnHidden("id",false)`, physical range such as `hideColumns(2,4)` or `columnHidden(2,4,false)`. Conflicting declarations for a shared column fail. Hidden values are still exported. Use `whenField(allowed, () -> field("Name", String::toString))` to omit a column and skip its factory.
 
 ## Typed output and rules
 

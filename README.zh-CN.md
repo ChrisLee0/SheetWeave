@@ -73,6 +73,25 @@ try (java.util.stream.Stream<Integer> source =
 }
 ```
 
+## 主题和分页组件
+
+面向办公软件阅读的报表优先使用 XLSX。[ThemeReport](examples/ThemeReport.java) 演示跨报表复用主题、单表覆盖、采样列宽和隐藏列。
+
+```java
+Theme company = theme()
+    .body(style().font("Arial").fontSize(11))
+    .header(style().background("#17365D").color("white"))
+    .role("amount", style().decimal(2).right());
+
+workbook(pagedSheet("Sales", 1_000_000, java.util.Arrays.asList(1, 2, 3),
+    field("Amount", (Integer n) -> n * 12.5).role("amount").width(16))
+    .pageHeader(component("title", ctx -> row("Sales / " + ctx.page)))
+    .freeze(0, 2).filter(2))
+    .theme(company).measure().write(java.nio.file.Paths.get("sales.xlsx"));
+```
+
+通过[调试事件和阶段统计](docs/API.zh-CN.md)排查布局和性能问题。[JDBC 示例](examples/JdbcStreamingReport.java) 逐行读取游标。敏感列请用 `whenField` 从源头排除，隐藏列仍然包含原始数据。
+
 ## 迁移
 
 旧外部模板、样式解析、模式生成和模板缓存已移除。用 Java 方法组合组件，用 Java 条件和循环处理业务逻辑。保留 `Details`、`RowBlock`、`Cell`、`ExcelFormat` 和底层写入接口。外部配置仅支持 INI 列默认值。Excel 自身的文件格式不变。

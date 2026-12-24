@@ -12,6 +12,7 @@ abstract class SheetData implements AutoCloseable {
     final List<DropdownLists.Rule> lists=new ArrayList<>();
     final List<Validation> validations=new ArrayList<>();
     final List<ConditionalFormat> formats=new ArrayList<>();
+    final Set<Integer> hiddenColumns = new HashSet<>();
     boolean selectLocked=true;
 
     int validationCount() { return lists.size()+validations.size(); }

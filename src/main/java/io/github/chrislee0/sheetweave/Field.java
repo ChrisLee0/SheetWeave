@@ -37,6 +37,12 @@ public final class Field<T> extends FieldSpec<T> {
     final String title;
     final Function<T,?> getter;
     String id;
+    String role;
+    Boolean hidden;
+    public Field<T> role(String name) { role = Theme.name(name); return this; }
+    public Field<T> hidden() { return hidden(true); }
+    public Field<T> hidden(boolean value) { hidden = value; return this; }
+    public Field<T> visible() { return hidden(false); }
     double width, min, max;
     int sample;
     Style headerStyle = SheetWeave.style();
@@ -62,9 +68,7 @@ public final class Field<T> extends FieldSpec<T> {
         return this;
     }
     public Field<T> autoWidth(int rows, double min, double max) {
-        ColumnWidths.rawForCharacters(max);
-        if (rows < 1 || rows > 10000 || !(min > 0 && min <= max))
-            throw new IllegalArgumentException("Invalid width sample or bounds");
+        new ColumnWidths.Sample(rows,min,max);
         this.sample = rows;
         this.min = min;
         this.max = max;

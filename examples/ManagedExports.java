@@ -13,6 +13,16 @@ public final class ManagedExports {
 
     public ManagedExports(Executor executor) { this.executor = executor; }
     public CompletableFuture<ExportStats> submit(Path path, Iterable<Integer> source) {
+        return submit(check -> workbook(pagedSheet("Data", 1000000, source,
+                field("ID", (Integer id) -> id).width(14)).freeze(0,1))
+                .cancellationCheck(check).write(path));
+    }
+
+    @FunctionalInterface public interface Task {
+        ExportStats write(Runnable check) throws Exception;
+    }
+
+    public CompletableFuture<ExportStats> submit(Task task) {
         CompletableFuture<ExportStats> result = new CompletableFuture<>();
         AtomicBoolean stopped = new AtomicBoolean();
         synchronized (this) {
@@ -22,11 +32,14 @@ public final class ManagedExports {
         try {
             executor.execute(() -> {
                 try {
-                    result.complete(workbook(pagedSheet("Data", 1000000, source,
-                            field("ID", (Integer id) -> id).width(14)).freeze(0,1))
-                            .cancellationCheck(() -> {
-                                if (stopped.get() || result.isCancelled()) throw new CancellationException();
-                            }).write(path));
+                    Runnable check = () -> {
+                        if (stopped.get() || result.isCancelled()) throw new CancellationException();
+                    };
+                    check.run();
+                    result.complete(task.write(check));
+                } catch (Error fatal) {
+                    result.completeExceptionally(fatal);
+                    throw fatal;
                 } catch (Exception error) {
                     result.completeExceptionally(error);
                 } finally {
@@ -45,9 +58,14 @@ public final class ManagedExports {
         notifyAll();
     }
 
-    public synchronized boolean shutdown(long timeout, TimeUnit unit) throws InterruptedException {
+    /** Signal first. Submit any driver-specific cancel calls on a separate executor outside this lock. */
+    public synchronized void requestStop() {
         closing = true;
         jobs.forEach(job -> job.set(true));
+    }
+
+    public synchronized boolean shutdown(long timeout, TimeUnit unit) throws InterruptedException {
+        requestStop();
         long deadline = System.nanoTime() + unit.toNanos(timeout);
         while (!jobs.isEmpty()) {
             long remaining = deadline - System.nanoTime();

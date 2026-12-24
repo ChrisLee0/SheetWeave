@@ -75,6 +75,19 @@ try (java.util.stream.Stream<Integer> source =
 - `styleWhen(predicate, a,b)` 和 `styleBy(record -> ...)` 在生成时按声明顺序执行，后者返回 null 时保留之前的样式。采样数据不会重复调用。优先返回共享常量。需要在用户修改 Excel 后重算显示时用 `conditionalFormat`。
 - Field 和 Style 均支持 `date()`、`dateTime()`、`decimal(2)`、`percent(1)`。Style 还支持 `indent(2)`、`top()`、`verticalCenter()`、`bottom()`、`borderBottom("#17365D")` 及其他三个方向。单边颜色优先于通用颜色。
 
+明细表头含换行符时默认换行。未指定表头高度时根据字号和行数估算高度，最大 409 pt。可用 `headerStyle(style().noWrap())` 关闭。
+
+## 主题、分页和诊断
+
+[ThemeReport](../examples/ThemeReport.java) 使用不可变的 `theme().body(...).header(...).row(...).role("amount", ...)`。前三项分别用于明细数据、自动表头和普通函数式行。`workbook(...).theme(company)` 设置默认主题，`sheet(...).theme(local)` 逐属性覆盖，包含同名样式。列组、字段、行块、单元格都可调用 `role("amount")`，本对象显式样式优先。引用未定义的名字会报错。`company.style("amount")` 可单独取出样式。
+
+用 `component("title", ctx -> row("第 " + ctx.page + " 页"))` 自定义组件，或用 `block.named("totals")` 标记已有组件。只读上下文提供实际表名、逻辑表名、从 1 开始的页号、路径、格式、主题、继承样式和 `measure`。用 `measure.firstColumn`、`availableColumns` 和 `fits(n)` 判断列空间。`displayWidth(text)` 估算文本宽度，`rawWidth("30mm")` 换算文件宽度。每次打开组件都会调用工厂，避免在工厂中遍历数据。
+
+`pageHeader(...)`、`pageFooter(...)` 在每张工作表正文前后插入普通行，空数据也生效。请为这些行和列标题预留空间，重复组件的数据源须能重复读取。若有一行标题，用 `freeze(0,2).filter(2)`。自动推断的筛选区域排除页首、页尾组件。
+
+- `debug(System.out::println)` 同步输出列位置、组件包围区域、整份工作簿未命中的 INI 配置和可确定的错误位置。命中后被覆盖的规则算已使用。布局和采样阶段可能还没有行号。事件省略单元格值，表名和字段 ID 等元数据仍可能敏感。用户 getter 抛出的原始异常会继续向外传递。
+- `measure()` 开启 `ExportStats.phases`。layout 统计打开行块和采样，rows 统计初始化和逐行写入，finalizing 统计关闭工作簿。后续文件发布、传输和加密收尾不计入。每阶段提供 `elapsedNanos`、`samples` 和 `sampledPeakHeapBytes`。阶段切换、统计快照和每 1,024 行采样一次，覆盖整个 JVM，可能漏掉瞬时峰值。`styleCacheHits`、`styleCacheMisses` 统计样式叠加缓存。默认关闭统计。
+
 ## INI 列配置
 
 ```ini
@@ -93,6 +106,10 @@ Description = 80, nowrap
 全名匹配忽略大小写，连续空格、制表、换行折叠为一个空格。若要完全忽略空白，使用 `ColumnProfile.load(path, ColumnProfile.Whitespace.REMOVE)`。保留原始表头。匹配歧义报错，无匹配的配置忽略。工作表名忽略大小写，分页后名字含页号后缀。
 
 属性逐项合并。同一作用域下，精确 @ID 优先于表头。同一文件依次应用 [global]、逻辑表名 [Details] 和实际页名 [Details 2]，后加载的文件再覆盖。**迁移提示** 自动分页会继承逻辑表名下的配置，需要例外时使用具体页名覆盖。Java 主题、字段、单元格依次覆盖 INI，显式 false、General 和自动宽度均生效。Java 物理列宽优于 INI，按 ID 指定的宽度优于字段宽度。对齐、换行、粗体和数字格式只影响数据行。原生 Excel 格式不会把文本转换成日期。
+
+见 [report.ini](../examples/report.ini)。`auto` 等价于 `auto(100,8,60)`，依次是采样行数、最小字符宽度、最大字符宽度。`width=auto(50,10,32)` 在各页独立采样。Java 固定宽度会抑制对应列的 INI 采样。缓存预算按最大有效采样行数乘整表列数计算。
+
+支持 `hidden`、`visible`、`hidden=true`、`visible=false`。优先级从低到高依次为 INI、列组、字段、`columnHidden("id",false)`、物理列范围 `hideColumns(2,4)` 或 `columnHidden(2,4,false)`。同一物理列的有效配置冲突会报错。隐藏列仍包含数据。需要完全排除时用 `whenField(allowed, () -> field("Name", String::toString))`，条件为假时工厂也不会执行。
 
 ## 类型、规则和输出
 
