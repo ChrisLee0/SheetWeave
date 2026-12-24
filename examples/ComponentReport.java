@@ -1,34 +1,20 @@
 import io.github.chrislee0.sheetweave.*;
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
-import java.util.Collections;
-import java.util.stream.IntStream;
+import static io.github.chrislee0.sheetweave.SheetWeave.*;
+import java.nio.file.Paths;
+import java.util.Arrays;
 
-/** Run from the repository root with examples on the classpath. */
 public class ComponentReport {
-    public static void main(String[] args) throws IOException {
-        int count = args.length == 0 ? 12 : Integer.parseInt(args[0]);
-        SheetWeave builder = SheetWeave.create()
-            .componentResource("List", "components/List.sw.xml", "components/List.scss")
-            .componentResource("Section", "components/Section.sw.xml", "components/List.scss")
-            .component("Footer", (data, context) ->
-                Collections.singletonList(new Object[]{
-                    Cell.of("Source").attribute("border-color", "#94A8BC"),
-                    Cell.of(data).attribute("border-color", "#94A8BC")
-                }).iterator())
-            .templateResource("components/Report.sw.xml");
-        CompiledTemplate report = builder.compile();
-        Path schemas = Files.createDirectories(Paths.get("target/schema"));
-        Files.write(schemas.resolve("components.xsd"), builder.componentSchema().getBytes(StandardCharsets.UTF_8));
-        Files.copy(Paths.get("src/main/resources/sheetweave.xsd"), schemas.resolve("sheetweave.xsd"),
-            StandardCopyOption.REPLACE_EXISTING);
-        for (ExcelFormat format : ExcelFormat.values()) {
-            Path path = Paths.get("target/comparison." + format.extension());
-            report.render("source", "Synthetic")
-                .bind("left", (Iterable<Integer>) () -> IntStream.range(0, count).iterator())
-                .bind("right", (Iterable<Integer>) () -> IntStream.range(0, count / 2).iterator())
-                .writeTo(path);
-        }
+    static RowBlock heading(String name) {
+        return row(cell(name).span(2).style(style().bold(true).background("#DCF5EF"))).height(26);
+    }
+    public static void main(String[] args) throws Exception {
+        workbook(sheet("Details",
+            heading("Owner report"),
+            dataTable(Arrays.asList("Taylor", "Alex"),
+                field("Owner\nName", String::toString).id("owner"),
+                field("Length", String::length).right().autoWidth(50, 8, 20)),
+            when(args.length > 0, () -> row("Draft"))).freeze(0, 2))
+            .columnProfiles(ColumnProfile.load("examples/global.ini"))
+            .write(Paths.get("target/components.xlsx"));
     }
 }

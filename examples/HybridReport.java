@@ -7,10 +7,6 @@ import java.util.stream.IntStream;
 /** Run with examples on the classpath. Use a small page size to inspect all boundaries. */
 public final class HybridReport {
     public static void main(String[] args) throws IOException {
-        CompiledTemplate cover = SheetWeave.create()
-            .templateResource("hybrid/Summary.sw.xml")
-            .stylesheet("th, td { border-color: #94A8BC; } th { font-weight: bold; background-color: #40454C; color: white; }")
-            .compile();
 
         // In a service, fetch these summary values before opening the cursor.
         int count = 5;
@@ -24,7 +20,7 @@ public final class HybridReport {
             .striped().borders("#94A8BC");
 
         SheetWeave.workbook(book -> {
-            cover.appendTo(book, summary);
+            book.sheet("Summary").row(summary.get("title")).row("Total",count);
             book.details("Orders", layout, orders, 2,
                 page -> page.freeze(1, 1).hideGridLines().autoFilter());
         }).writeTo(Paths.get("target/hybrid.xlsx"));

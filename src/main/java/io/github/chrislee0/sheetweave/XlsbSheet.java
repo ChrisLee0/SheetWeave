@@ -142,7 +142,7 @@ final class XlsbSheet extends SheetData {
     @Override void finish(int mergeCount, Map<String,Range> ignored) {
         if (destination!=book.zip) {
             begin(true);
-            if (deferred!=null) deferred.replay(book.zip);
+            if (deferred!=null) deferred.replay(book.zip,book);
         }
         out.empty(0x92); // BrtEndSheetData
         if (protectedSheet) {

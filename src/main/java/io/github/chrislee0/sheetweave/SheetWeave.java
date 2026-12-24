@@ -1,114 +1,69 @@
 package io.github.chrislee0.sheetweave;
 
-import java.io.*;
-import java.nio.file.Path;
 import java.util.*;
-import javax.xml.validation.Schema;
-import org.w3c.dom.Element;
-import static io.github.chrislee0.sheetweave.TemplateXml.resource;
+import java.util.function.*;
 
-/** Entry point. Builders are not thread-safe; each build creates an independent workbook. */
+/** Java component factories. Only the sheet definitions are retained for a write. */
 public final class SheetWeave {
     public enum Mode { MEMORY, STREAMING, TEMP_FILE }
-
-    private String template;
-    private CompiledTemplate compiled;
-    private final Components components = new Components();
-    private static final Stylesheet EMPTY = Stylesheet.parse("");
-    private Stylesheet stylesheet = EMPTY;
-    private final Map<String,Stylesheet> resourceStyles = new HashMap<>();
-    private final Map<String, Object> model = new HashMap<>();
-    private final WorkbookExport output = workbook(book -> compiled.appendTo(book, model));
-
     private SheetWeave() {}
+
     public static WorkbookExport workbook(WorkbookExport.Report report) { return new WorkbookExport(report); }
 
-    public static SheetWeave create() { return new SheetWeave(); }
-    public SheetWeave template(String value) {
-        editingLayout();
-        template = Objects.requireNonNull(value, "template");
-        return this;
-    }
-    public SheetWeave stylesheet(String source) {
-        editingLayout();
-        stylesheet = Stylesheet.parse(source);
-        return this;
-    }
-    public SheetWeave templateResource(String name) throws IOException { return template(resource(name)); }
-    public SheetWeave stylesheetResource(String name) throws IOException {
-        editingLayout();
-        stylesheet = loadStyles(name);
-        return this;
+    public static WorkbookExport workbook(SheetSpec... sheets) {
+        SheetSpec[] copy = sheets.clone();
+        return workbook(book -> {
+            for (SheetSpec s : copy) s.render(book);
+        });
     }
 
-    private Stylesheet loadStyles(String name) throws IOException {
-        Stylesheet result = resourceStyles.get(name);
-        if (result == null) {
-            result = Stylesheet.parse(resource(name));
-            resourceStyles.put(name, result);
-        }
-        return result;
+    public static SheetSpec sheet(String name, RowBlock... children) {
+        RowBlock body = fragment(children);
+        return new SheetSpec(name, (book, setup) -> {
+            Sheet sheet = book.sheet(name);
+            setup.accept(sheet);
+            sheet.blocks(body);
+        });
     }
 
-    private void editingLayout() {
-        if (compiled!=null && template==null)
-            throw new IllegalStateException("Cannot edit a compiled layout. Create a new template builder.");
-        compiled=null;
+    @SafeVarargs public static <T> SheetSpec pagedSheet(String name, int limit, Iterable<T> rows, Field<T>... fields) {
+        Details<T> layout = layout(fields);
+        return new SheetSpec(name, (book, setup) -> book.details(name, layout, rows, limit, setup));
     }
 
-    public SheetWeave component(String name, String xml, String css) {
-        editingLayout();
-        components.add(name, xml, Stylesheet.parse(css), null);
-        return this;
+    public static Cell cell(Object value) { return Cell.of(value); }
+    public static Style style() { return new Style(Collections.emptyMap()); }
+    public static RowBlock row(Object... cells) { return RowBlock.row(cells); }
+    public static RowBlock fragment(RowBlock... blocks) { return RowBlock.stack(blocks); }
+    public static RowBlock table(RowBlock... rows) {
+        return RowBlock.table(rows);
     }
-    public SheetWeave component(String name, String xml) { return component(name, xml, ""); }
-    public SheetWeave componentResource(String name, String xml, String css) throws IOException {
-        editingLayout();
-        components.add(name, resource(xml), loadStyles(css), null);
-        return this;
+    public static RowBlock when(boolean show, Supplier<RowBlock> body) {
+        return show ? Objects.requireNonNull(body.get()) : fragment();
     }
-    public SheetWeave componentResource(String name, String xml) throws IOException {
-        return component(name, resource(xml));
+    public static <T> RowBlock each(Iterable<T> source, Function<? super T,RowBlock> map) {
+        return RowBlock.each(source, map);
     }
-    public SheetWeave component(String name, Component factory) {
-        editingLayout();
-        components.add(name, null, EMPTY, Objects.requireNonNull(factory));
-        return this;
+    public static <T> Field<T> field(String title, Function<T,?> getter) {
+        return new Field<>(title, getter);
     }
-    public String componentSchema() { return components.schema(true); }
-
-    /** One-shot classpath load. For repeated exports keep a CompiledTemplate or TemplateCache. */
-    public static CompiledTemplate compile(String resourceName) throws IOException {
-        return create().templateResource(resourceName).compile();
+    private static <T> Details<T> layout(Field<T>[] fields) {
+        Details<T> layout = Details.create();
+        for (Field<T> f : fields) layout.add(f);
+        return layout;
     }
-    public CompiledTemplate compile() {
-        if (compiled != null) return compiled;
-        Schema grammar = TemplateXml.grammar(components.empty() ? null : components.schema(false));
-        Element root = TemplateXml.parse(template, grammar);
-        compiled = new CompiledTemplate(new TemplateRenderer(root, stylesheet, components, grammar));
-        return compiled;
+    @SafeVarargs public static <T> RowBlock dataTable(Iterable<T> source, Field<T>... fields) {
+        return layout(fields).rows(source);
     }
-    static SheetWeave using(CompiledTemplate plan) {
-        SheetWeave builder = create();
-        builder.compiled = plan;
-        return builder;
+    @SafeVarargs public static <T> RowBlock dataTable(Iterator<T> source, Field<T>... fields) {
+        Iterable<T> once = new Iterable<T>() {
+            boolean opened;
+            public synchronized Iterator<T> iterator() {
+                if (opened) throw new IllegalStateException("Iterator already consumed");
+                opened = true;
+                return source;
+            }
+        };
+        return dataTable(once, fields);
     }
-
-    public SheetWeave bind(String name, Object value) { model.put(Objects.requireNonNull(name, "name"), value); return this; }
-
-    public SheetWeave bindAll(Map<String,?> bindings) { bindings.forEach(this::bind); return this; }
-    public SheetWeave mode(Mode value) { output.mode(value); return this; }
-    public SheetWeave format(ExcelFormat value) { output.format(value); return this; }
-    public SheetWeave property(String name,String value) { output.property(name,value); return this; }
-    public SheetWeave encrypt(String password) { output.encrypt(password); return this; }
-    public SheetWeave tempDirectory(Path directory) { output.tempDirectory(directory); return this; }
-
-    /** Validate before touching the destination or opening the source. */
-    private WorkbookExport prepared() { compile(); return output; }
-
-    public byte[] build() { return prepared().build(); }
-    public TempWorkbook stage() throws IOException { return prepared().stage(); }
-    public void writeTo(OutputStream destination) throws IOException { prepared().writeTo(destination); }
-    public void writeTo(Path destination) throws IOException { prepared().writeTo(destination); }
-    public void validateTemplate() { compile(); }
 }

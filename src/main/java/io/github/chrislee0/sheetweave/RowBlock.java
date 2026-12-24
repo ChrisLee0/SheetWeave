@@ -3,7 +3,7 @@ package io.github.chrislee0.sheetweave;
 import java.util.*;
 import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
-/** Java equivalent of a sequence of template blocks. Sources are opened only on the first pull. */
+/** Composable row sequence. Sampled tables read a bounded prefix at preparation. */
 public final class RowBlock {
     private final RowFlow.Plan plan;
 
@@ -15,11 +15,56 @@ public final class RowBlock {
 
     public static RowBlock rows(Iterable<Object[]> source) {
         Objects.requireNonNull(source);
-        return new RowBlock((scope,lane) -> RowFlow.javaRows((data,context) -> source.iterator(),
-            null,scope.context,lane));
+        return new RowBlock(lane -> new RowFlow.Cursor() {
+            Iterator<Object[]> rows;
+            public boolean next(RowFlow.Line line) {
+                if (rows == null) rows = source.iterator();
+                if (!rows.hasNext()) return false;
+                RowFlow.cells(line,lane,rows.next());
+                return true;
+            }
+        });
     }
 
-    private static RowFlow.Plan stack(RowBlock[] blocks) {
+    static RowBlock table(RowBlock[] rows) {
+        RowFlow.Plan body = planOf(rows);
+        return new RowBlock(lane -> {
+            RowFlow.Lane grid = new RowFlow.Lane(lane.sheet,lane.offset,lane.columns);
+            return RowFlow.drain(body.open(grid),grid);
+        });
+    }
+
+    static RowBlock stack(RowBlock... children) { return new RowBlock(planOf(children)); }
+
+    public RowBlock height(int points) {
+        check(points > 0 && points <= 409, "Invalid row height");
+        return new RowBlock(lane -> {
+            RowFlow.Cursor cursor = plan.open(lane);
+            return line -> {
+                if (!cursor.next(line)) return false;
+                line.height(points);
+                return true;
+            };
+        });
+    }
+
+    static <T> RowBlock each(Iterable<T> source, java.util.function.Function<? super T,RowBlock> mapper) {
+        return new RowBlock(lane -> new RowFlow.Cursor() {
+            Iterator<T> input;
+            RowFlow.Cursor current = RowFlow.EMPTY;
+            public boolean next(RowFlow.Line line) {
+                if (input == null) input = source.iterator();
+                while (!current.next(line)) {
+                    lane.sheet.book.checkpoint();
+                    if (!input.hasNext()) return false;
+                    current = mapper.apply(input.next()).plan.open(lane);
+                }
+                return true;
+            }
+        });
+    }
+
+    private static RowFlow.Plan planOf(RowBlock[] blocks) {
         List<RowFlow.Plan> plans=new ArrayList<>();
         for (RowBlock block : blocks) plans.add(block.plan);
         return RowFlow.sequence(plans);
@@ -31,7 +76,7 @@ public final class RowBlock {
         private Lane(int columns, RowBlock[] blocks) {
             check(columns>0 && columns<=TableLayout.MAX_COLUMNS,"Invalid lane columns");
             this.columns=columns;
-            this.body=stack(blocks);
+            this.body=planOf(blocks);
         }
     }
 
@@ -49,8 +94,7 @@ public final class RowBlock {
     }
 
     static void write(Sheet sheet, int first, RowBlock[] blocks) {
-        RowFlow.Scope scope=new RowFlow.Scope(Collections.emptyMap(),Collections.emptyMap(),null,Collections.emptyMap());
-        RowFlow.Cursor cursor=stack(blocks).open(scope,new RowFlow.Lane(sheet,0,TableLayout.MAX_COLUMNS));
-        RowFlow.write(sheet, first, cursor, true);
+        RowFlow.Lane lane = new RowFlow.Lane(sheet,0,TableLayout.MAX_COLUMNS);
+        RowFlow.write(sheet, first, RowFlow.drain(planOf(blocks).open(lane),lane), true);
     }
 }

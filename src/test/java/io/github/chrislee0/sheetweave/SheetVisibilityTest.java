@@ -8,20 +8,17 @@ import static org.junit.Assert.*;
 import static io.github.chrislee0.sheetweave.WorkbookParts.*;
 
 public class SheetVisibilityTest {
-    private static SheetWeave template(String body) {
-        return SheetWeave.create().template("<sw:workbook xmlns:sw='urn:sheetweave'>"+body+"</sw:workbook>");
-    }
-
     @Test public void openingTabAndVisibilitySurviveAllModes() throws Exception {
-        CompiledTemplate report = template("<sw:sheet name='Lookup' visibility='hidden'/>"
-            +"<sw:sheet name='Cover' active='false'><sw:text>Cover</sw:text></sw:sheet>"
-            +"<sw:sheet name='Data' visibility='visible' active='1' freeze-rows='1'>"
-            +"<sw:dropdown range='A2:A4' options='colors'/><sw:text>Color</sw:text></sw:sheet>"
-            +"<sw:sheet name='Internal' visibility='veryHidden'/>").compile();
+        WorkbookExport report = SheetWeave.workbook(book -> {
+            book.sheet("Lookup").hidden();
+            book.sheet("Cover").row("Cover");
+            book.sheet("Data").active().freezeTopRow().dropdown("A2:A4",Dropdown.of("Blue","Red").shared()).row("Color");
+            book.sheet("Internal").veryHidden();
+        });
         for (ExcelFormat format : ExcelFormat.values()) {
             for (SheetWeave.Mode mode : SheetWeave.Mode.values()) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                report.render("colors", Dropdown.of("Blue","Red").shared()).mode(mode).format(format).writeTo(out);
+                report.mode(mode).format(format).writeTo(out);
                 verify(unzip(out.toByteArray()), format, 1, 2, 1,0,0,2,2);
             }
         }
@@ -72,15 +69,6 @@ public class SheetVisibilityTest {
                     assertEquals(i==active,(one(data,0x89).getShort(0)&64)!=0);
             }
         }
-    }
-
-    @Test public void invalidXmlFailsBeforeRendering() {
-        for (String body : Arrays.asList(
-                "<sw:sheet name='A' visibility='secret'/>",
-                "<sw:sheet name='A' visibility='hidden'/><sw:sheet name='B' visibility='veryHidden'/>",
-                "<sw:sheet name='A' active='true' visibility='hidden'/><sw:sheet name='B'/>",
-                "<sw:sheet name='A' active='true'/><sw:sheet name='B' active='1'/>"))
-            assertThrows(SheetWeaveException.class, () -> template(body).compile());
     }
 
     @Test public void invalidJavaViewsFailRegardlessOfCallOrder() {

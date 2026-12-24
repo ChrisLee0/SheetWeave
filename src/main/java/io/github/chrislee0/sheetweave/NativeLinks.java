@@ -49,7 +49,7 @@ final class NativeLinks implements Closeable {
             entries.writeUTF(address);
             external |= !address.startsWith("#");
             count++;
-        } catch (IOException e) { throw new UncheckedIOException(e); }
+        } catch (IOException e) { throw new WriterFailure(e); }
     }
 
     void checkRoom() { check(count<LIMIT,"Excel allows at most 65,530 native hyperlinks per sheet"); }
@@ -68,11 +68,11 @@ final class NativeLinks implements Closeable {
                 String url=hash<0 ? address : address.substring(0,hash);
                 visitor.visit(row,col,url.isEmpty() ? "" : "rId"+i,url,hash<0 ? "" : address.substring(hash+1));
             }
-        } catch (IOException e) { throw new UncheckedIOException(e); }
+        } catch (IOException e) { throw new WriterFailure(e); }
     }
 
     @Override public void close() {
         try { entries.close(); }
-        catch (IOException e) { throw new UncheckedIOException(e); }
+        catch (IOException e) { throw new WriterFailure(e); }
     }
 }

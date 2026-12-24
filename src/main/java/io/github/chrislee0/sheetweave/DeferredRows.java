@@ -23,10 +23,10 @@ final class DeferredRows implements AutoCloseable {
                 target=new BufferedOutputStream(Files.newOutputStream(file));
             }
             return compressed=new DeflaterOutputStream(target);
-        } catch (IOException e) { throw new UncheckedIOException(e); }
+        } catch (IOException e) { throw new WriterFailure(e); }
     }
 
-    void replay(OutputStream destination) {
+    void replay(OutputStream destination, WorkbookWriter book) {
         try {
             compressed.close();
             compressed=null;
@@ -34,9 +34,9 @@ final class DeferredRows implements AutoCloseable {
                     ? memory.read() : new BufferedInputStream(Files.newInputStream(file)))) {
                 byte[] buffer=new byte[32768];
                 int n;
-                while ((n=input.read(buffer))!=-1) destination.write(buffer,0,n);
+                while ((n=input.read(buffer))!=-1) { book.checkpoint(); destination.write(buffer,0,n); }
             }
-        } catch (IOException e) { throw new UncheckedIOException(e); }
+        } catch (IOException e) { throw new WriterFailure(e); }
     }
 
     @Override public void close() {
@@ -47,6 +47,6 @@ final class DeferredRows implements AutoCloseable {
                 memory=null;
                 if (file!=null) TempWorkbook.remove(file);
             }
-        } catch (IOException e) { throw new UncheckedIOException(e); }
+        } catch (IOException e) { throw new WriterFailure(e); }
     }
 }

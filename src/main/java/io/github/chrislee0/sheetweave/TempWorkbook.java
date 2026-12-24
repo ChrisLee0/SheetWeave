@@ -40,7 +40,7 @@ public final class TempWorkbook implements Closeable {
         } catch (IOException | RuntimeException | Error failure) {
             try { file.close(); }
             catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
-            if (failure instanceof UncheckedIOException) {
+            if (failure instanceof WriterFailure) {
                 IOException cause = ((UncheckedIOException) failure).getCause();
                 for (Throwable t : failure.getSuppressed()) cause.addSuppressed(t);
                 throw cause;

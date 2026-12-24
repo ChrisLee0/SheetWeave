@@ -3,23 +3,11 @@ package io.github.chrislee0.sheetweave;
 import java.util.*;
 import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
-/** A plan prepares widths without opening iterators. A cursor advances one physical row at a time. */
+/** A plan prepares widths, sampling only when requested. A cursor advances one physical row at a time. */
 final class RowFlow {
-    interface Plan { Cursor open(Scope scope, Lane lane); }
+    interface Plan { Cursor open(Lane lane); }
     interface Cursor { boolean next(Line line); }
     static final Cursor EMPTY = line -> false;
-
-    static final class Scope {
-        final Map<String,Object> values, context;
-        final Scope caller;
-        final Map<String,Plan> fills;
-        Scope(Map<String,Object> values, Map<String,Object> context, Scope caller, Map<String,Plan> fills) {
-            this.values=values;
-            this.context=context;
-            this.caller=caller;
-            this.fills=fills;
-        }
-    }
 
     static final class Line {
         int row, height;
@@ -29,7 +17,9 @@ final class RowFlow {
     static void write(Sheet sheet, int first, Cursor cursor, boolean preserveEmptyRows) {
         Line line = new Line();
         line.row = first;
-        while (cursor.next(line)) {
+        while (true) {
+            sheet.book.checkpoint();
+            if (!cursor.next(line)) break;
             check(line.row < TableLayout.MAX_ROWS, "Excel row limit exceeded");
             if (preserveEmptyRows || line.height > 0) sheet.height(line.row, line.height);
             line.height = 0;
@@ -38,6 +28,7 @@ final class RowFlow {
     }
 
     static final class Lane {
+        final TableLayout grid = new TableLayout();
         final Sheet sheet;
         final int offset, columns;
         Lane(Sheet sheet, int offset, int columns) {
@@ -48,17 +39,12 @@ final class RowFlow {
 
         void fit(int end) { check(end<=columns,"Content exceeds lane columns"); }
 
-        void write(Line line, int col, TemplateCell cell, int span, Map<String,Object> values, Map<String,String> style) {
-            fit(col+span);
-            check(line.row<=TableLayout.MAX_ROWS-cell.rows,"Cell exceeds Excel limits");
-            sheet.cell(line.row,offset+col,cell.value.get(values),style,cell.rows,span);
-        }
     }
 
     static Plan sequence(List<Plan> plans) {
-        return (scope,lane) -> {
+        return lane -> {
             List<Cursor> cursors=new ArrayList<>();
-            for (Plan plan : plans) cursors.add(plan.open(scope,lane));
+            for (Plan plan : plans) cursors.add(plan.open(lane));
             return new Cursor() {
                 int index;
                 public boolean next(Line line) {
@@ -77,13 +63,14 @@ final class RowFlow {
         for (int width : widths) total+=width;
         check(total<=TableLayout.MAX_COLUMNS,"Horizontal layout exceeds Excel columns");
         int columns=(int)total;
-        return (scope,lane) -> {
+        return lane -> {
             lane.fit(columns);
             List<Cursor> active=new ArrayList<>();
             int start=lane.offset;
             for (int i=0;i<plans.size();i++) {
                 int width=widths.get(i);
-                active.add(plans.get(i).open(scope,new Lane(lane.sheet,start,width)));
+                Lane child = new Lane(lane.sheet,start,width);
+                active.add(drain(plans.get(i).open(child),child));
                 start+=width+gap;
             }
             return line -> {
@@ -96,17 +83,24 @@ final class RowFlow {
         };
     }
 
-    static Cursor javaRows(Component factory, Object data, Map<String,Object> context, Lane lane) {
+    static void cells(Line line, Lane lane, Object[] values) {
+        lane.grid.beginRow(line.row);
+        for (Object value : values) {
+            int cols = value instanceof Cell ? ((Cell)value).columns : 1;
+            int rows = value instanceof Cell ? ((Cell)value).rows : 1;
+            int col = lane.grid.place(rows,cols);
+            lane.fit(col+cols);
+            lane.sheet.cell(line.row, lane.offset+col, value, Collections.emptyMap(), rows, cols);
+        }
+    }
+
+    static Cursor drain(Cursor body, Lane lane) {
         return new Cursor() {
-            Iterator<Object[]> rows;
+            boolean done;
             public boolean next(Line line) {
-                if (rows==null) rows=Objects.requireNonNull(factory.rows(data,context),"Component iterator");
-                if (!rows.hasNext()) return false;
-                Object[] cells=Objects.requireNonNull(rows.next(),"Component row");
-                lane.fit(cells.length);
-                for (int i=0;i<cells.length;i++)
-                    lane.sheet.cell(line.row,lane.offset+i,cells[i],Collections.emptyMap(),1,1);
-                return true;
+                if (!done && body.next(line)) return true;
+                done = true;
+                return line.row < lane.grid.end();
             }
         };
     }

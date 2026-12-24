@@ -25,6 +25,7 @@ public final class StreamingReport {
             book.sheet("Summary")
                 .header(heading, Header.of("Metric"), Header.of("Value"))
                 .styledRow(grid, "Total", written);
-        }).writeTo(Paths.get("target", "large." + format.extension()));
+        }).mode(args.length > 2 ? SheetWeave.Mode.valueOf(args[2]) : SheetWeave.Mode.STREAMING)
+          .writeTo(Paths.get("target", "large." + format.extension()));
     }
 }

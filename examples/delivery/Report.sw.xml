@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<sw:workbook xmlns:sw="urn:sheetweave" xmlns:ui="urn:components">
-  <sw:sheet name="Summary" active="true" show-grid-lines="false">
-    <ui:Summary title="Order Delivery Summary" warehouses="{warehouses}" total="{total}"/>
-  </sw:sheet>
-  <sw:sheet name="Details" show-grid-lines="false" freeze-rows="1" freeze-cols="2">
-    <ui:Details records="{records}"/>
-  </sw:sheet>
-</sw:workbook>

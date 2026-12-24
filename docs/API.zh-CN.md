@@ -1,0 +1,53 @@
+# SheetWeave API
+
+[English](API.md) · [可运行示例](../examples/README.md)
+
+静态导入 `io.github.chrislee0.sheetweave.SheetWeave.*`。每次任务单独创建导出对象。构建器和写入器限单线程使用，不可变的 Style 与 ColumnProfile 可以复用。
+
+## 组合和布局
+
+| 接口 | 行为 |
+|---|---|
+| `workbook(sheet(...), ...)` | 按序输出工作表。用 `workbook(book -> ...)` 直接操作写入器并追加汇总。 |
+| `sheet(name, blocks...)` | 可链式设置 `freeze(列数,行数)`、`filter(表头行号)`、`active()`、`visibility(...)`、`defaultHeight(磅)` 和 `configure(s -> ...)`。 |
+| `row(values...)`、`cell(value).span(列数,行数)` | 合并后自动避让占用区域，边框绘制在外围。单行可用 `height(磅)`，范围 1–409。 |
+| `table(...)`、`fragment(...)` | 前者有独立的合并网格，后者沿用当前网格。 |
+| `each(source, x -> row(...))`、`when(show, () -> row(...))` | 逐条展开，条件为假时不执行分支。列宽必须在输出表数据前确定。 |
+| `RowBlock.horizontal(gap, RowBlock.lane(width, blocks...), ...)` | 左右分栏同步推进，行高取最大值，间距和栏宽按列数计。 |
+| `dataTable(source, field(...), ...)` | 支持 Iterable 或只消费一次的 Iterator，自动写表头，数据不自动跨表。 |
+| `pagedSheet(name, rowsPerSheet, iterable, fields...)` | 单次遍历，自动换表并重建表头。页满后没有多余空表，空数据仍输出表头。 |
+| `Details.create()` | 可配置隔行色、边框、下拉框和表头颜色。`export`、`book.details` 支持分页，`sheet.details` 在当前表追加。 |
+
+`field(...).id("owner")` 设置稳定且唯一的字段标识。字段可用 `width(35)` 或 `autoWidth(100,12,45)`。自动宽度按表头和前 100 行估算，最小 12、最大 45，非拉丁文字与格式化后的宽度为近似值。每表最多采样 10,000 行、250,000 个单元格，缓存已提取的值且不会重新调用 getter。采样会在布局阶段打开数据源，返回值应保持稳定。
+
+`sheet(...).width("owner",35)` 按 ID 覆盖列宽，`widths(1,4,18)` 指定 A 到 D 列。多个表格共用物理列，冲突会报错。默认宽度按 Calibri 11、96 dpi 的显示字符数向上取整，文件原始宽度不能超过 255。底层支持 `widthPixels` 和 `widthRaw`。
+
+## INI 列配置
+
+```ini
+[global]
+Owner Name = 35, left
+Created Date = 25, center, "dd-mmm-yyyy hh:mm:ss.000"
+Description = width=60, align=left, wrap=true, bold=false
+Risk Score = 12, right, format="#,##0.00"
+[Details]
+@owner = 40
+Description = 80, nowrap
+```
+
+用 `columnProfiles(ColumnProfile.load("global.ini"), ColumnProfile.load("local.ini"))` 加载 UTF-8 文件。未分节的条目属于全局，支持空行、# 或分号开头的整行注释。格式串内双引号可写两遍或加反斜杠。vertical 支持 top、middle、bottom。非法宽度、重复键、未知属性、引号错误会报告文件和行号。配置不会自动重载。
+
+全名匹配忽略大小写，连续空格、制表、换行折叠为一个空格。若要完全忽略空白，使用 `ColumnProfile.load(path, ColumnProfile.Whitespace.REMOVE)`。保留原始表头。匹配歧义报错，无匹配的配置忽略。工作表名忽略大小写，分页后名字含页号后缀。
+
+属性逐项合并。同一作用域下，精确 @ID 优先于表头。同一文件先全局后工作表，后加载的文件再覆盖。Java 主题、字段、单元格依次覆盖 INI，显式 false、General 和自动宽度均生效。Java 物理列宽优于 INI，按 ID 指定的宽度优于字段宽度。对齐、换行、粗体和数字格式只影响数据行。原生 Excel 格式不会把文本转换成日期。
+
+## 类型、规则和输出
+
+- `style().color("navy").bold(true)` 创建不可变样式。用 `derive(style().bold(false))` 覆盖属性，`workbook(...).theme(base)` 设置数据区默认样式。
+- 普通文本按字面值写入，超过 15 位有效数字的编号应使用文本。日期按 Excel 1900 系统写入。用 `Cell.formula(expression,cached)` 写可信公式，`Cell.formulaLink` 或 `Cell.nativeLink` 写链接。XLSB 只支持部分公式语法。
+- `Dropdown.of(...).shared()` 可复用 veryHidden 数据源。用 `enabledWhen`、`validation`、`conditionalFormat` 实现无宏联动。校验范围不可重叠。工作表保护限制编辑，文件打开密码由 `encrypt` 设置。至少保留一张可见表，仅可激活可见表。
+- `write(path)`、`write(stream)` 返回 ExportStats，`writeTo` 无返回值。`progress` 节流通知进度和收尾阶段。行数包括表头，字节数按加密前的压缩包计算。
+- `cancellationCheck(Runnable)` 仅调用传入的无参无返回值检查。由调用方判断标志或中断并抛出异常。阻塞调用、JDBC 和用户回调可能延迟退出。[停机示例](../examples/ManagedExports.java) 演示停止接单和限时等待。
+- 路径输出先写同目录临时文件，发布前最后检查。优先原子替换，不支持时普通移动。调用方持有输出流和数据源，失败后丢弃已输出字节。STREAMING 直接输出，TEMP_FILE 暂存后传输，MEMORY 全量缓冲。`stage()` 的返回值需要关闭。
+- 大型 XLSB 直接写流时可能没有尺寸记录，pyxlsb 和 Calamine 可能读取失败。可指定 `usedRange` 或选 TEMP_FILE。未加密 XLSB 路径输出自动暂存压缩行以填入准确尺寸。
+- 单表最多 1,048,576 行、16,384 列。文本上限 32,767 个 UTF-16 单元。工作簿最多 10,000 种样式、512 种字体、200 种自定义格式。每表最多 100,000 个合并区域、65,530 个原生链接。不同 XLSB 富文本、样式和合并信息仍会增加内存。

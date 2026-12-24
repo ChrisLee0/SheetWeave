@@ -8,19 +8,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class EncryptionTest {
-    private static final String XML="<sw:workbook xmlns:sw='urn:sheetweave'>"
-        +"<sw:sheet name='Orders' auto-filter='true' protect='true'>"
-        +"<sw:text>Private item</sw:text></sw:sheet></sw:workbook>";
-
-    @Test public void encryptedTemplateInEveryMode() throws Exception {
+    @Test public void encryptedReportInEveryMode() throws Exception {
         Path directory=Files.createTempDirectory("sw-encrypted");
         try {
-            CompiledTemplate plan=SheetWeave.create().template(XML).compile();
+            WorkbookExport plan=SheetWeave.workbook(b -> b.sheet("Orders").protect().autoFilter().row("Private item"));
             for (ExcelFormat format:ExcelFormat.values()) {
                 byte[] previous=null;
                 for (SheetWeave.Mode mode:SheetWeave.Mode.values()) {
                     ByteArrayOutputStream out=new ByteArrayOutputStream();
-                    plan.render().format(format).mode(mode).encrypt("test-only").tempDirectory(directory).writeTo(out);
+                    plan.format(format).mode(mode).encrypt("test-only").tempDirectory(directory).writeTo(out);
                     byte[] file=out.toByteArray();
                     assertEquals(0,file.length%512);
                     assertEquals(0xd0,file[0]&255);
@@ -62,7 +58,7 @@ public class EncryptionTest {
 
     @Test public void noSilentFallbackOnMissingPassword() {
         for (String password:new String[]{null,"",String.join("",Collections.nCopies(256,"a"))}) {
-            try { SheetWeave.create().encrypt(password); fail(); }
+            try { SheetWeave.workbook(book -> book.sheet("Test")).encrypt(password); fail(); }
             catch (SheetWeaveException expected) { assertTrue(expected.getMessage().contains("password")); }
         }
     }

@@ -2,7 +2,7 @@ package io.github.chrislee0.sheetweave;
 
 import java.util.*;
 import java.util.function.Function;
-import org.w3c.dom.Element;
+
 import static io.github.chrislee0.sheetweave.RowFlow.*;
 import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
@@ -12,6 +12,9 @@ public final class Details<T> {
     private final Map<String,String> headerStyle = new HashMap<>();
 
     private static final class Column<T> {
+        String id;
+        int sample;
+        double min, max;
         final Header header;
         final Function<? super T,?> getter;
         final Map<String,String> title, body;
@@ -24,7 +27,7 @@ public final class Details<T> {
     }
 
     private final List<Column<T>> columns=new ArrayList<>();
-    private final Map<Integer,Expressions.Value> dropdowns=new LinkedHashMap<>();
+    private final Map<Integer,Dropdown> dropdowns=new LinkedHashMap<>();
     private RowBands bands=new RowBands();
     private int headerHeight, rowHeight;
     private String borderColor;
@@ -44,6 +47,18 @@ public final class Details<T> {
         return this;
     }
 
+    void add(Field<T> field) {
+        column(Header.of(field.title),field.getter);
+        Column<T> c = columns.get(columns.size()-1);
+        c.id = field.id;
+        c.min = field.min;
+        c.max = field.max;
+        c.sample = field.sample;
+        c.body.putAll(field.style.values);
+        if (field.width > 0) c.body.put("width",Double.toString(field.width));
+        if (field.dropdown != null) dropdown(field.dropdown);
+    }
+
     private Map<String,String> current() {
         check(!columns.isEmpty(),"Declare a column before setting alignment or format");
         return columns.get(columns.size()-1).body;
@@ -59,7 +74,7 @@ public final class Details<T> {
     public Details<T> dropdown(Dropdown rule) {
         Objects.requireNonNull(rule);
         current();
-        dropdowns.put(columns.size()-1, model -> rule);
+        dropdowns.put(columns.size()-1, rule);
         return this;
     }
 
@@ -124,96 +139,140 @@ public final class Details<T> {
     /** Snapshot the layout without opening the supplied source. */
     public RowBlock rows(Iterable<? extends T> source) {
         Objects.requireNonNull(source);
-        return new RowBlock(plan(scope -> source));
+        return new RowBlock(plan(source));
     }
 
-    static Plan compile(Element e, StyleNode parent, Stylesheet styles) {
-        Details<Object> details=create();
-        details.bands=RowBands.read(e);
-        details.headerHeight=TemplateCell.integer(e,"header-height",0);
-        details.rowHeight=TemplateCell.integer(e,"row-height",0);
-        StyleNode table=new StyleNode("table",e.getAttribute("id"),e.getAttribute("class"),parent);
-        StyleNode head=new StyleNode("tr","","",new StyleNode("thead","","",table));
-        StyleNode body=new StyleNode("tr","","",new StyleNode("tbody","","",table));
-        for (Element c : TemplateRenderer.children(e)) {
-            double width=ColumnWidths.header(c);
-            String label=c.getAttribute("header");
-            Header header=width==0 ? Header.of(label) : Header.raw(label,width);
-            Map<String,String> th=styles.resolve(new StyleNode("th","",c.getAttribute("header-class"),head));
-            Map<String,String> td=styles.resolve(new StyleNode("td","",c.getAttribute("class"),body));
-            details.columns.add(new Column<>(header,TemplateLink.column(c),th,td));
-            if (c.hasAttribute("dropdown"))
-                details.dropdowns.put(details.columns.size()-1,Expressions.value(c.getAttribute("dropdown")));
-            if (c.hasAttribute("align")) details.align(c.getAttribute("align"));
-            if (c.hasAttribute("format")) details.format(c.getAttribute("format"));
-        }
-        Expressions.Value data=Expressions.value(e.getAttribute("data"));
-        return details.plan(scope -> TablePlan.items(data.get(scope.values)));
-    }
-
-    private Plan plan(Function<Scope,Iterable<? extends T>> source) {
-        List<Column<T>> layout=new ArrayList<>(columns.size());
-        for (Column<T> col : columns) {
-            Map<String,String> title = new HashMap<>(col.title);
+    private Plan plan(Iterable<? extends T> source) {
+        Set<String> ids = new HashSet<>();
+        List<Column<T>> layout = new ArrayList<>();
+        int n = 0;
+        for (Column<T> c : columns) {
+            check(c.id == null || ids.add(c.id), "Duplicate field ID " + c.id);
+            Map<String,String> title = new HashMap<>(c.title);
             title.putAll(headerStyle);
-            Map<String,String> body = new HashMap<>(col.body);
+            Map<String,String> body = new HashMap<>(c.body);
             if (borderColor != null) {
                 title.put("border-color", borderColor);
                 body.put("border-color", borderColor);
             }
-            layout.add(new Column<>(col.header, col.getter, title, body));
+            Column<T> copy = new Column<>(c.header, c.getter, title, body);
+            copy.id = c.id;
+            copy.min = c.min;
+            copy.max = c.max;
+            copy.sample = c.sample;
+            n = Math.max(n,c.sample);
+            layout.add(copy);
         }
-        check(!layout.isEmpty() && layout.size()<=TableLayout.MAX_COLUMNS,"Invalid detail column count");
-        List<Map<String,String>> odd=new ArrayList<>(), even=new ArrayList<>();
-        for (Column<T> col : layout) {
-            Map<String,String> style=col.body;
-            odd.add(bands.apply(style,true));
-            even.add(bands.apply(style,false));
-        }
-        Map<Integer,Expressions.Value> rules=new LinkedHashMap<>(dropdowns);
-        int titlePoints=headerHeight, bodyPoints=rowHeight;
-        return (scope,lane) -> {
+        check(!layout.isEmpty() && layout.size() <= TableLayout.MAX_COLUMNS,"Invalid detail column count");
+        check((long)n * layout.size() <= 250000, "Width sample exceeds 250000 cells");
+        RowBands palette = bands.copy();
+        Map<Integer,Dropdown> rules = new LinkedHashMap<>(dropdowns);
+        int titlePoints = headerHeight, bodyPoints = rowHeight, samples = n;
+        return lane -> {
             lane.fit(layout.size());
-            for (int i=0;i<layout.size();i++) {
-                double width=layout.get(i).header.raw;
-                if (width!=0) lane.sheet.headerWidth(lane.offset+i+1,width);
+            Sheet sheet = lane.sheet;
+            WorkbookWriter book = sheet.book;
+            Map<ColumnProfile, Set<String>> matches = new IdentityHashMap<>();
+            List<Map<String,String>> odd = new ArrayList<>(), even = new ArrayList<>();
+            double[] widths = new double[layout.size()];
+            for (int i = 0; i < layout.size(); i++) {
+                book.checkpoint();
+                Column<T> col = layout.get(i);
+                Object label = col.header.label;
+                String text = String.valueOf(label instanceof Cell ? ((Cell)label).value : label);
+                Map<String,String> style = new HashMap<>();
+                for (ColumnProfile profile : book.profiles)
+                    profile.apply(sheet.name,text,col.id,style,matches.computeIfAbsent(profile,k -> new HashSet<>()));
+                style.putAll(book.theme.values);
+                style.putAll(col.body);
+                String raw = style.remove("width");
+                if (col.sample > 0) widths[i] = display(text);
+                else {
+                    double w = col.header.raw;
+                    if (w == 0 && raw != null && (col.body.containsKey("width") || !sheet.explicitWidths.contains(lane.offset+i+1)))
+                        w = Double.parseDouble(raw);
+                    if (col.id != null && sheet.byId.containsKey(col.id)) w = sheet.byId.get(col.id);
+                    if (w != 0) sheet.headerWidth(lane.offset+i+1,w);
+                }
+                odd.add(palette.apply(style,true));
+                even.add(palette.apply(style,false));
             }
-            Map<Integer,Dropdown> bound=new LinkedHashMap<>();
-            rules.forEach((col,value) -> bound.put(lane.offset+col,Dropdown.resolve(value.get(scope.values))));
             return new Cursor() {
                 final SheetData.Prepared[] oddStyles = SheetData.Prepared.row(odd);
                 final SheetData.Prepared[] evenStyles = SheetData.Prepared.row(even);
+                final Deque<Object[]> buffer = new ArrayDeque<>();
                 int firstBody;
-                boolean header=true, first=true;
+                boolean header = true, first = true;
                 Iterator<? extends T> iterator;
+
+                private void sample() {
+                    iterator = source.iterator();
+                    for (int j = 0; j < samples && iterator.hasNext(); j++) {
+                        book.checkpoint();
+                        T item = iterator.next();
+                        Object[] row = new Object[layout.size()];
+                        for (int i = 0; i < row.length; i++) {
+                            if ((i & 63) == 0) book.checkpoint();
+                            Column<T> c = layout.get(i);
+                            row[i] = c.getter.apply(item);
+                            if (j < c.sample) widths[i] = Math.max(widths[i],display(row[i]));
+                        }
+                        buffer.add(row);
+                    }
+                    for (int i = 0; i < layout.size(); i++) {
+                        Column<T> c = layout.get(i);
+                        if (c.sample == 0) continue;
+                        double chars = Math.max(c.min,Math.min(c.max,widths[i]+2));
+                        sheet.headerWidth(lane.offset+i+1, sheet.byId.getOrDefault(c.id,ColumnWidths.rawForCharacters(chars)));
+                    }
+                }
+
                 public boolean next(Line line) {
                     if (header) {
+                        check(line.row >= lane.grid.end(), "Table overlaps preceding rowspan");
                         for (int i=0;i<layout.size();i++) {
                             Column<T> col=layout.get(i);
-                            lane.sheet.cell(line.row,lane.offset+i,col.header.label,col.title,1,1);
+                            sheet.cell(line.row,lane.offset+i,col.header.label,col.title,1,1);
                         }
                         firstBody=line.row+1;
                         header=false;
                         line.height(titlePoints);
                         return true;
                     }
-                    if (iterator==null) iterator=source.apply(scope).iterator();
-                    if (!iterator.hasNext()) {
-                        if (line.row>firstBody) bound.forEach((col,rule) -> lane.sheet.dropdown(
-                            SheetData.ref(firstBody,col)+":"+SheetData.ref(line.row-1,col),rule));
+                    Object[] cached = buffer.poll();
+                    if (iterator == null) iterator = source.iterator();
+                    if (cached == null && !iterator.hasNext()) {
+                        if (line.row>firstBody) rules.forEach((col,rule) -> sheet.dropdown(
+                            SheetData.ref(firstBody,lane.offset+col)+":"+SheetData.ref(line.row-1,lane.offset+col),rule));
                         return false;
                     }
-                    T item=iterator.next();
+                    T item = cached == null ? iterator.next() : null;
                     SheetData.Prepared[] styles=first ? oddStyles : evenStyles;
                     first=!first;
                     for (int i=0;i<layout.size();i++) {
-                        Object value=layout.get(i).getter.apply(item);
-                        lane.sheet.preparedCell(line.row, lane.offset+i, value, styles[i]);
+                        if ((i & 63) == 0) book.checkpoint();
+                        Object value = cached == null ? layout.get(i).getter.apply(item) : cached[i];
+                        sheet.preparedCell(line.row, lane.offset+i, value, styles[i]);
                     }
                     line.height(bodyPoints);
                     return true;
                 }
+                { if (samples > 0) sample(); }
             };
         };
+    }
+
+    private static int display(Object value) {
+        if (value instanceof Cell) value = ((Cell)value).value;
+        if (value == null) return 0;
+        String text = value.toString();
+        int longest = 0, current = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == 10 || ch == 13) current = 0;
+            else current += ch < 256 ? 1 : 2;
+            longest = Math.max(longest,current);
+        }
+        return longest;
     }
 }

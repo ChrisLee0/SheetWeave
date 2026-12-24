@@ -91,7 +91,7 @@ final class Biff12 {
             output.write(bytes, 0, size);
             size = 0;
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw new WriterFailure(e);
         }
     }
 

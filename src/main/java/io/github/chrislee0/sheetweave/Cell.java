@@ -5,6 +5,15 @@ import java.util.*;
 /** Per-cell overrides for Sheet.row and Sheet.styledRow. */
 public final class Cell {
     final Object value;
+    int rows = 1, columns = 1;
+    public Cell span(int columns) { return span(columns, 1); }
+    public Cell span(int columns, int rows) {
+        if (columns < 1 || rows < 1 || columns > TableLayout.MAX_COLUMNS || rows > TableLayout.MAX_ROWS)
+            throw new IllegalArgumentException("Invalid span");
+        this.columns = columns; this.rows = rows;
+        return this;
+    }
+    public Cell style(Style style) { attributes.putAll(style.values); return this; }
     final Map<String,String> attributes=new LinkedHashMap<>();
     final String target;
     private Cell(Object value) { this(value,null); }

@@ -9,6 +9,7 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 
 /** Forward-only Excel binary workbook. Close to finish the ZIP without closing its destination. */
 public final class XlsbWriter extends WorkbookWriter {
+    @Override int styleCount() { return styles.records.size(); }
     private final Styles styles = new Styles();
     private final Map<ByteBuffer,Integer> strings = new LinkedHashMap<>();
     private int references;
