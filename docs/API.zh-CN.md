@@ -31,13 +31,49 @@ public static final Style HEADER = BASE.derive().bold().center()
 | `table(...)`、`fragment(...)` | 前者有独立的合并网格，后者沿用当前网格。 |
 | `each(source, x -> row(...))`、`when(show, () -> row(...))` | 逐条展开，条件为假时不执行分支。列宽必须在输出表数据前确定。 |
 | `RowBlock.horizontal(gap, RowBlock.lane(width, blocks...), ...)` | 左右分栏同步推进，行高取最大值，间距和栏宽按列数计。 |
-| `dataTable(source, field(...), ...)` | 支持 Iterable 或只消费一次的 Iterator，自动写表头，数据不自动跨表。 |
+| `dataTable(source, field(...), ...)` | 支持 Iterable、Iterator 和 Stream，自动写表头，数据不自动跨表。 |
 | `pagedSheet(name, rowsPerSheet, iterable, fields...)` | 单次遍历，自动换表并重建表头。页满后没有多余空表，空数据仍输出表头。 |
 | `Details.create()` | 可配置隔行色、边框、下拉框和表头颜色。`export`、`book.details` 支持分页，`sheet.details` 在当前表追加。 |
 
 `field(...).id("owner")` 设置稳定且唯一的字段标识。字段可用 `width(35)` 或 `autoWidth(100,12,45)`。自动宽度按表头和前 100 行估算，最小 12、最大 45，非拉丁文字与格式化后的宽度为近似值。每表最多采样 10,000 行、250,000 个单元格，缓存已提取的值且不会重新调用 getter。采样会在布局阶段打开数据源，返回值应保持稳定。
 
 `sheet(...).width("owner",35)` 按 ID 覆盖列宽，`widths(1,4,18)` 指定 A 到 D 列。多个表格共用物理列，冲突会报错。默认宽度按 Calibri 11、96 dpi 的显示字符数向上取整，文件原始宽度不能超过 255。底层支持 `widthPixels` 和 `widthRaw`。
+
+## 流式生成带样式的明细表
+
+`pagedSheet` 接收 `Iterable<T>`、`Iterator<T>` 和 Java 8 的 `Stream<T>`。以下代码使用前面定义的样式及调用方提供的 OutputStream。`write(outputStream)` 默认使用 STREAMING，逐行读取数据，达到数据行上限后自动换表并重复表头。单表可用 `dataTable`。动态月份列和两种格式的完整示例见 [StreamingStyleReport.java](../examples/StreamingStyleReport.java)。
+
+```java
+Style warning = style().bold().color("#AF2031");
+Style amount = compose(style().decimal(2), style().right());
+try (java.util.stream.Stream<Integer> source =
+         java.util.stream.IntStream.range(0, 1_000_001).boxed()) {
+    ExportStats stats = workbook(pagedSheet("Details", 1_000_000, source,
+        field("ID", Integer::intValue).id("id").width(14),
+        fields(
+            field("Net", (Integer n) -> n % 100),
+            field("Tax", (Integer n) -> n % 8).styleWhen(n -> n % 7 == 0, warning)
+        ).width("32mm").style(amount))
+        .headerStyle(HEADER).bodyStyle(BASE)
+        .columnStyle("id", style().center()).freeze(1, 1))
+        .write(outputStream);
+}
+```
+
+### 流式读取与资源归属
+
+- 固定宽度直接消费数据，自动宽度只缓存受限样本。每份报表仅消费一次 Iterator 或 Stream。由调用方在写出完成或失败后关闭输入流、数据库游标和输出流。MyBatis Cursor 可按 Iterable 传入，写出期间保持会话和事务有效。
+- `write(outputStream)` 直接写入调用方的流。网络断开、异常和取消都可能留下不完整的字节。需要成功后再发布时用 `write(path)`。千万行导出避免 `build()`、MEMORY、预先收集 List 和全量排序。驱动缓冲以及 Stream 的有状态操作仍可能占用大量内存。
+- `ExportStats` 在原有计数外返回 `fonts`、`fills`、`borders` 和 `numberFormats`。前三者含内置项，最后一项只计自定义格式。行数包括表头。
+
+### 样式作用域与覆盖顺序
+
+- `compose(a,b)`、`a.derive(b,c)`、`cell(value).style(a,b)` 按从左到右逐属性覆盖，显式 false 生效。使用 `row(...).style(a,b)` 或 `table(...).bodyStyle(a)` 设置默认值，单元格样式最后生效。手写的表头行用 `row(...).style(HEADER)`，`headerStyle` 专门作用于自动生成的明细表头。
+- `fields(a,b).width(18).style(BASE,MONEY).headerStyle(HEADER)` 提供组默认值，单列显式宽度和自动宽度优先。动态列使用 `fields(months, m -> field(m.getName(), (Order r) -> r.amount(m)))`。列定义只展开一次。可传入空组，但最终表格至少要有一列。
+- `columnStyle(3,14,MONEY)` 按从 1 开始的物理列范围设置，包括两端，也适用于普通函数式数据行。`columnStyle(ids("start","end"), DATE)` 按明细字段的精确 ID 设置。未匹配的 ID 不生效。普通行自身样式优先于列范围。
+- 明细正文优先级由低到高为 INI、工作簿主题、工作表与组件正文、列组、物理列范围、字段 ID、单列、隔行颜色、条件样式、内联单元格。表头单独按默认粗体、工作表、组件、列组、字段和内联样式合并。
+- `styleWhen(predicate, a,b)` 和 `styleBy(record -> ...)` 在生成时按声明顺序执行，后者返回 null 时保留之前的样式。采样数据不会重复调用。优先返回共享常量。需要在用户修改 Excel 后重算显示时用 `conditionalFormat`。
+- Field 和 Style 均支持 `date()`、`dateTime()`、`decimal(2)`、`percent(1)`。Style 还支持 `indent(2)`、`top()`、`verticalCenter()`、`bottom()`、`borderBottom("#17365D")` 及其他三个方向。单边颜色优先于通用颜色。
 
 ## INI 列配置
 
@@ -56,7 +92,7 @@ Description = 80, nowrap
 
 全名匹配忽略大小写，连续空格、制表、换行折叠为一个空格。若要完全忽略空白，使用 `ColumnProfile.load(path, ColumnProfile.Whitespace.REMOVE)`。保留原始表头。匹配歧义报错，无匹配的配置忽略。工作表名忽略大小写，分页后名字含页号后缀。
 
-属性逐项合并。同一作用域下，精确 @ID 优先于表头。同一文件先全局后工作表，后加载的文件再覆盖。Java 主题、字段、单元格依次覆盖 INI，显式 false、General 和自动宽度均生效。Java 物理列宽优于 INI，按 ID 指定的宽度优于字段宽度。对齐、换行、粗体和数字格式只影响数据行。原生 Excel 格式不会把文本转换成日期。
+属性逐项合并。同一作用域下，精确 @ID 优先于表头。同一文件依次应用 [global]、逻辑表名 [Details] 和实际页名 [Details 2]，后加载的文件再覆盖。**迁移提示** 自动分页会继承逻辑表名下的配置，需要例外时使用具体页名覆盖。Java 主题、字段、单元格依次覆盖 INI，显式 false、General 和自动宽度均生效。Java 物理列宽优于 INI，按 ID 指定的宽度优于字段宽度。对齐、换行、粗体和数字格式只影响数据行。原生 Excel 格式不会把文本转换成日期。
 
 ## 类型、规则和输出
 

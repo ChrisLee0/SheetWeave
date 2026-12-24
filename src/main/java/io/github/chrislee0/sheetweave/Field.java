@@ -1,9 +1,39 @@
 package io.github.chrislee0.sheetweave;
 
 import java.util.*;
-import java.util.function.Function;
+import java.util.function.*;
 
-public final class Field<T> {
+public final class Field<T> extends FieldSpec<T> {
+    private final List<Function<? super T,Style>> rules = new ArrayList<>();
+
+    @Override void addTo(Details<T> layout) { layout.add(this,null); }
+    List<Function<? super T,Style>> rules() { return new ArrayList<>(rules); }
+
+    /** A null result leaves the previous layers unchanged. Reuse immutable styles. */
+    public Field<T> styleBy(Function<? super T,Style> select) {
+        rules.add(Objects.requireNonNull(select));
+        return this;
+    }
+    public Field<T> styleWhen(Predicate<? super T> test, Style... layers) {
+        Objects.requireNonNull(test);
+        Style overlay = Style.compose(layers);
+        return styleBy(record -> test.test(record) ? overlay : null);
+    }
+    public Field<T> headerStyle(Style... styles) { return headerStyle(Style.compose(styles)); }
+    public Field<T> style(Style... styles) { return style(Style.compose(styles)); }
+    public Field<T> left() { return align("left"); }
+    public Field<T> bold() { return bold(true); }
+    public Field<T> wrap() { return wrap(true); }
+    public Field<T> noWrap() { return wrap(false); }
+    public Field<T> italic() { return italic(true); }
+    public Field<T> italic(boolean value) { style = style.italic(value); return this; }
+    public Field<T> date() { style = style.date(); return this; }
+    public Field<T> dateTime() { style = style.dateTime(); return this; }
+    public Field<T> percent() { return percent(2); }
+    public Field<T> percent(int places) { style = style.percent(places); return this; }
+    public Field<T> decimal() { return decimal(2); }
+    public Field<T> decimal(int places) { style = style.decimal(places); return this; }
+
     final String title;
     final Function<T,?> getter;
     String id;

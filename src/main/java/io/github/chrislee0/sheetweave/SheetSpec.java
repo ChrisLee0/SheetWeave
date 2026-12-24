@@ -18,6 +18,35 @@ public final class SheetSpec {
     public SheetSpec active() { return configure(Sheet::active); }
     public SheetSpec visibility(Sheet.Visibility value) { return configure(s -> s.visibility(value)); }
     public SheetSpec defaultHeight(int points) { return configure(s -> s.defaultHeight(points)); }
+    public SheetSpec bodyStyle(Style... layers) {
+        Style overlay = Style.compose(layers);
+        return configure(s -> s.bodyStyle = s.bodyStyle.derive(overlay));
+    }
+    public SheetSpec headerStyle(Style... layers) {
+        Style overlay = Style.compose(layers);
+        return configure(s -> s.headerStyle = s.headerStyle.derive(overlay));
+    }
+    /** One-based physical range, inclusive. Applies to functional rows and detail body cells. */
+    public SheetSpec columnStyle(int first, int last, Style... layers) {
+        if (first < 1 || first > last || last > TableLayout.MAX_COLUMNS)
+            throw new IllegalArgumentException("Invalid column range");
+        Style overlay = Style.compose(layers);
+        return configure(s -> {
+            for (int i = first; i <= last; i++) s.columnStyles.merge(i,overlay,Style::derive);
+        });
+    }
+    public SheetSpec columnStyle(String id, Style... layers) {
+        return columnStyle(new String[]{id}, layers);
+    }
+    public SheetSpec columnStyle(String[] ids, Style... layers) {
+        String[] keys = ids.clone();
+        if (keys.length == 0) throw new IllegalArgumentException("Missing field ID");
+        for (String key : keys) if (key.trim().isEmpty()) throw new IllegalArgumentException("Empty field ID");
+        Style overlay = Style.compose(layers);
+        return configure(s -> {
+            for (String key : keys) s.idStyles.merge(key,overlay,Style::derive);
+        });
+    }
     public SheetSpec width(String id, double chars) {
         return rawWidth(id, ColumnWidths.rawForCharacters(chars));
     }

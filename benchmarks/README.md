@@ -60,3 +60,17 @@ java -Xmx64m -cp target/classes WideBenchmark 1000000
 | 1,000,000 | fixed | 1 | 152,101,424 | 19,919 | 94 |
 
 Three styles were recorded throughout. The separate eight-field DetailBenchmark at 100,000 rows produced 3,750,854 bytes and 337 allocated bytes per row both before and after. Initial median times were 490 and 548 ms on a shared host. Treat these samples as scale checks. They do not establish an improvement. The heap flag is a ceiling, not measured peak occupancy.
+
+## Repeated style combinations
+
+Compile [StyleBenchmark.java](StyleBenchmark.java) against both 34a7c4b and the current classes. Run `java -Xmx64m -cp target/classes:target/bench StyleBenchmark` after compiling with `javac -cp target/classes -d target/bench benchmarks/StyleBenchmark.java`. The benchmark uses 10,000 rows × 42 numeric columns, a counting sink and XLSX on Zulu 8u442. Three JVMs per version, three measured runs per JVM after warmup. Medians below describe this synthetic workload. Allocation is cumulative for the writing thread divided by data cells.
+
+| Variant | Previous ms | Current ms | Previous B/cell | Current B/cell |
+| --- | ---: | ---: | ---: | ---: |
+| 0 · Column defaults | 204 | 198 | 16 | 16 |
+| 1 · One precomposed style per Cell | 307 | 213 | 664 | 56 |
+| 2 · Three chained styles per Cell | 326 | 229 | 792 | 81 |
+
+Each run produced 1,464,227 bytes and three styles. Time varies with host load. Prefer column defaults on a fixed schema.
+
+[StreamingStyleReport](../examples/StreamingStyleReport.java) wrote 1,000,001 data rows × 15 columns from a Java stream to an OutputStream at `-Xmx32m`. Both formats produced two sheets and six styles. A single run produced 56,664,785 XLSX bytes in 8,357 ms and 11,399,754 XLSB bytes in 2,480 ms. These checks exclude database and network latency. The heap setting is a cap, not measured peak usage.

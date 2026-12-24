@@ -43,7 +43,7 @@ final class Styles {
     Styles() {
         fills.put("none",0);
         fills.put("gray125",1);
-        borders.put(new Border("none", "", ""),0);
+        borders.put(new Border("none",Collections.emptyMap()),0);
         id(Collections.emptyMap());
     }
 
@@ -69,18 +69,33 @@ final class Styles {
     }
 
     static final class Border {
-        final String line, color, edges;
-        Border(String line, String color, String edges) {
-            this.line=line;
-            this.color=color;
-            this.edges=edges;
+        final String line;
+        final String[] colors = new String[4];
+        static final String SIDES = "LRTB";
+        static final String[] KEYS = {"border-left-color","border-right-color","border-top-color","border-bottom-color"};
+
+        Border(String line, Map<String,String> style) {
+            this.line = line;
+            String edges = style.getOrDefault("@edges",SIDES);
+            String common = style.getOrDefault("border-color",style.containsKey("border-style") ? "black" : null);
+            for (int i=0;i<4;i++) {
+                String color = style.getOrDefault(KEYS[i],common);
+                if (color != null && edges.indexOf(SIDES.charAt(i)) >= 0) colors[i] = Colors.hex(color);
+            }
         }
-        @Override public int hashCode() { return Objects.hash(line, color, edges); }
+        String color(char side) { return colors[SIDES.indexOf(side)]; }
+        @Override public int hashCode() { return 31*line.hashCode()+Arrays.hashCode(colors); }
         @Override public boolean equals(Object obj) {
             if (!(obj instanceof Border)) return false;
             Border b=(Border)obj;
-            return line.equals(b.line) && color.equals(b.color) && edges.equals(b.edges);
+            return line.equals(b.line) && Arrays.equals(colors,b.colors);
         }
+    }
+
+    static boolean hasBorder(Map<String,String> style) {
+        if (style.containsKey("border-color") || style.containsKey("border-style")) return true;
+        for (String key : Border.KEYS) if (style.containsKey(key)) return true;
+        return false;
     }
 
     static final class Xf {
@@ -104,12 +119,11 @@ final class Styles {
     }
 
     private int border(Map<String,String> style) {
-        if (!style.containsKey("border-color") && !style.containsKey("border-style")) return 0;
+        if (!hasBorder(style)) return 0;
         String line=option(style.getOrDefault("border-style","thin"),
             "none|thin|medium|thick|dashed|dotted|double");
-        String color=Colors.hex(style.getOrDefault("border-color","black"));
         if ("none".equals(line)) return 0;
-        Border border = new Border(line, color, style.getOrDefault("@edges","LRTB"));
+        Border border = new Border(line,style);
         return borders.computeIfAbsent(border,k->borders.size());
     }
 
@@ -122,6 +136,7 @@ final class Styles {
             String v=e.getValue();
             switch(e.getKey()) {
                 case "font-family": case "font-size": case "font-weight": case "font-style": case "color":
+                case "border-top-color": case "border-bottom-color": case "border-left-color": case "border-right-color":
                 case "@edges": case "border-style": case "border-color": break;
                 case "background-color":
                     xf.fill=fills.computeIfAbsent(Colors.hex(v),k->fills.size()); break;

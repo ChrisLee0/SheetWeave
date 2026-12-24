@@ -35,6 +35,7 @@ public final class WorkbookExport {
         this.profiles = unique.toArray(new ColumnProfile[0]);
         return this;
     }
+    public WorkbookExport theme(Style... defaults) { return theme(Style.compose(defaults)); }
     public WorkbookExport theme(Style defaults) { theme = Objects.requireNonNull(defaults); return this; }
     public WorkbookExport cancellationCheck(Runnable check) { cancellation = Objects.requireNonNull(check); return this; }
     public WorkbookExport progress(java.util.function.Consumer<ExportStats> listener) {

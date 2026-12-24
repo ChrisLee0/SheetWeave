@@ -9,9 +9,19 @@ public final class Sheet {
     private static final Map<String,String> BOLD = Collections.singletonMap("font-weight","bold");
     final WorkbookWriter book;
     final String name;
+    String logicalName;
+    final StyleCache styleCache = new StyleCache();
+    Style bodyStyle = Style.EMPTY, headerStyle = Style.EMPTY;
+    final Map<Integer,Style> columnStyles = new HashMap<>();
+    final Map<String,Style> idStyles = new HashMap<>();
     final Set<Integer> explicitWidths = new HashSet<>();
     final Map<String,Double> byId = new HashMap<>();
     private int defaultHeight;
+
+    public Sheet header(Style style, Header... headers) {
+        return header(style.values,headers);
+    }
+
 
     public Sheet defaultHeight(int points) {
         check(!started && points > 0 && points <= 409, "Invalid or late default height");
@@ -31,6 +41,7 @@ public final class Sheet {
     Sheet(WorkbookWriter book, SheetData data) {
         this.book = book;
         name = book.names.get(book.names.size()-1);
+        logicalName = name;
         this.data = data;
     }
 
@@ -246,7 +257,9 @@ public final class Sheet {
     void headerWidth(int column,double raw) {
         check(!started && column>=1 && column<=MAX_COLUMNS,"Invalid or late header width");
         Double old=columns.putIfAbsent(column,raw);
-        check(old==null || old==raw,"Conflicting widths for column "+column);
+        if (old != null && old != raw)
+            throw new SheetWeaveException("Conflicting widths for column "+column+" on sheet "+name+
+                " ("+old+" vs "+raw+")");
     }
 
     public Sheet header(String first, String... remaining) {
@@ -356,6 +369,8 @@ public final class Sheet {
         check(index < 0, "Page setup must not write rows");
     }
 
+    public Sheet styledRow(Style style, Object... values) { return styledRow(style.values,values); }
+
     public Sheet row(Object... values) { return styledRow(Collections.emptyMap(),values); }
 
     public Sheet styledRow(Map<String,String> style,Object... values) {
@@ -388,12 +403,21 @@ public final class Sheet {
     void preparedCell(int r, int c, Object value, SheetData.Prepared style) {
         if (index != r) advance(r);
         if (value instanceof Cell) {
-            appendCell(c, value, style.base, 1, 1);
+            Cell cell = (Cell)value;
+            if (cell.target != null) {
+                appendCell(c,value,style.base,1,1);
+                return;
+            }
+            preparedCellValue(r,c,cell.value,cell.apply(style,styleCache));
         } else {
-            if (!frames.isEmpty()) framesBefore(c);
-            book.cellCount++;
-            data.append(r, c, value, style.base, style);
+            preparedCellValue(r,c,value,style);
         }
+    }
+
+    private void preparedCellValue(int r,int c,Object value,SheetData.Prepared style) {
+        if (!frames.isEmpty()) framesBefore(c);
+        book.cellCount++;
+        data.append(r,c,value,style.base,style);
     }
 
     private void appendCell(int c, Object v, Map<String,String> style, int rows, int cols) {
@@ -402,11 +426,7 @@ public final class Sheet {
         String target=null;
         if (v instanceof Cell) {
             Cell cell = (Cell) v;
-            if (style.isEmpty()) style = cell.attributes;
-            else if (!cell.attributes.isEmpty()) {
-                style = new HashMap<>(style);
-                style.putAll(cell.attributes);
-            }
+            style = cell.merge(style);
             target=cell.target;
             if (target!=null) {
                 if (data.links==null) data.links=new NativeLinks();
@@ -421,7 +441,7 @@ public final class Sheet {
             return;
         }
         check(mergeCount < 100000, "Too many merged ranges");
-        boolean bordered = style.containsKey("border-color") || style.containsKey("border-style");
+        boolean bordered = Styles.hasBorder(style);
         Frame frame = bordered ? new Frame(r, c, rows, cols, style) : null;
         data.append(r, c, v, frame == null ? style : frame.at(c));
         if (target!=null) data.links.add(r,c,target);

@@ -52,6 +52,27 @@ ExportStats result = workbook(pagedSheet("明细", 1000000, ids,
 
 示例逐行生成三张表，每张重写表头，分页上限只计数据。对于 MyBatis Cursor，保持事务打开，在调用方用 try-with-resources 关闭游标。固定列直接写，自动宽度只保存有上限的样本。避免使用 `build()` 或 MEMORY 生成大文件。合并区域、样式、链接、工作表数量和 XLSB 富文本等元数据仍会占用内存。
 
+## 流式生成带样式的明细表
+
+`pagedSheet` 接收 `Iterable<T>`、`Iterator<T>` 和 Java 8 的 `Stream<T>`。以下代码使用前面定义的样式及调用方提供的 OutputStream。`write(outputStream)` 默认使用 STREAMING，逐行读取数据，达到数据行上限后自动换表并重复表头。单表可用 `dataTable`。动态月份列和两种格式的完整示例见 [StreamingStyleReport.java](examples/StreamingStyleReport.java)。
+
+```java
+Style warning = style().bold().color("#AF2031");
+Style amount = compose(style().decimal(2), style().right());
+try (java.util.stream.Stream<Integer> source =
+         java.util.stream.IntStream.range(0, 1_000_001).boxed()) {
+    ExportStats stats = workbook(pagedSheet("Details", 1_000_000, source,
+        field("ID", Integer::intValue).id("id").width(14),
+        fields(
+            field("Net", (Integer n) -> n % 100),
+            field("Tax", (Integer n) -> n % 8).styleWhen(n -> n % 7 == 0, warning)
+        ).width("32mm").style(amount))
+        .headerStyle(HEADER).bodyStyle(BASE)
+        .columnStyle("id", style().center()).freeze(1, 1))
+        .write(outputStream);
+}
+```
+
 ## 迁移
 
 旧外部模板、样式解析、模式生成和模板缓存已移除。用 Java 方法组合组件，用 Java 条件和循环处理业务逻辑。保留 `Details`、`RowBlock`、`Cell`、`ExcelFormat` 和底层写入接口。外部配置仅支持 INI 列默认值。Excel 自身的文件格式不变。

@@ -28,13 +28,40 @@ final class RowFlow {
     }
 
     static final class Lane {
-        final TableLayout grid = new TableLayout();
+        final TableLayout grid;
+        final Style body, header;
+        private Map<Integer,Style> rowColumns;
+        Map<String,String> rowStyle(int column) {
+            if (sheet.columnStyles.isEmpty()) return body.values;
+            Style columnStyle = sheet.columnStyles.get(column);
+            if (columnStyle == null) return body.values;
+            if (rowColumns == null) rowColumns = new HashMap<>();
+            Style style = rowColumns.get(column);
+            if (style == null) {
+                style = columnStyle.derive(body);
+                rowColumns.put(column,style);
+            }
+            return style.values;
+        }
         final Sheet sheet;
         final int offset, columns;
         Lane(Sheet sheet, int offset, int columns) {
+            this(sheet,offset,columns,new TableLayout(),sheet.bodyStyle,sheet.headerStyle);
+        }
+        private Lane(Sheet sheet, int offset, int columns, TableLayout grid, Style body, Style header) {
+            this.grid=grid;
+            this.body=body;
+            this.header=header;
             this.sheet=sheet;
             this.offset=offset;
             this.columns=columns;
+        }
+
+        Lane child(int offset, int columns) {
+            return new Lane(sheet,offset,columns,new TableLayout(),body,header);
+        }
+        Lane styled(Style bodyStyle, Style headerStyle) {
+            return new Lane(sheet,offset,columns,grid,body.derive(bodyStyle),header.derive(headerStyle));
         }
 
         void fit(int end) { check(end<=columns,"Content exceeds lane columns"); }
@@ -69,7 +96,7 @@ final class RowFlow {
             int start=lane.offset;
             for (int i=0;i<plans.size();i++) {
                 int width=widths.get(i);
-                Lane child = new Lane(lane.sheet,start,width);
+                Lane child = lane.child(start,width);
                 active.add(drain(plans.get(i).open(child),child));
                 start+=width+gap;
             }
@@ -90,7 +117,7 @@ final class RowFlow {
             int rows = value instanceof Cell ? ((Cell)value).rows : 1;
             int col = lane.grid.place(rows,cols);
             lane.fit(col+cols);
-            lane.sheet.cell(line.row, lane.offset+col, value, Collections.emptyMap(), rows, cols);
+            lane.sheet.cell(line.row, lane.offset+col, value, lane.rowStyle(lane.offset+col+1), rows, cols);
         }
     }
 

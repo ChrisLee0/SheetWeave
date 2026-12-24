@@ -62,3 +62,9 @@ Heap use also depends on distinct styles, merges, rich strings, application data
 ## Unit normalization
 
 Lengths converts absolute units. ColumnWidths resolves each fixed width before streaming. Styles normalizes fractional font sizes to twips so SpreadsheetML point values and BIFF12 font records agree. Rich text uses the same font conversion.
+
+## Scoped styles in a single pass
+
+FieldSpec expands either a field or a group before source iteration. A styled RowBlock passes scope to a lane sharing the existing placement grid. Each table resolves INI by logical and physical sheet names and prepares column styles for odd and even rows. Sampled rows retain their extracted values and, when needed, style choices so callbacks run once.
+
+SheetData.Prepared holds style IDs by value kind. A sheet-local StyleCache uses the prepared base and immutable overlay identities as keys and resets at 2,048 combinations. A cache reset never removes workbook style records. One-off style objects lose this optimization. Reuse named styles and keep the number of distinct final property sets bounded. The standard detail path takes raw values. Inline Cell objects retain style references and reuse prepared combinations for non-link data cells. Merged cells and native links keep the full rendering path.

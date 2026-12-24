@@ -57,6 +57,27 @@ ExportStats result = workbook(pagedSheet("Data", 1000000, ids,
 
 Use a live cursor inside its transaction and close it yourself. The page limit counts data rows. The example writes three sheets with repeated headers. Fixed columns stream directly. Sampling stores a capped prefix of extracted values. Keep the number of styles, merges, links, sheets and XLSB rich strings bounded. Avoid `build()` and MEMORY for large jobs.
 
+## Stream styled tables
+
+Pass an open `Iterable<T>`, `Iterator<T>` or Java 8 `Stream<T>` to `pagedSheet`. The example uses the constants above and a caller-owned OutputStream. `write(outputStream)` defaults to STREAMING. The writer consumes records once and repeats the header after the data row limit. Use `dataTable` for one sheet. See [StreamingStyleReport.java](examples/StreamingStyleReport.java) for generated month columns and both encoders.
+
+```java
+Style warning = style().bold().color("#AF2031");
+Style amount = compose(style().decimal(2), style().right());
+try (java.util.stream.Stream<Integer> source =
+         java.util.stream.IntStream.range(0, 1_000_001).boxed()) {
+    ExportStats stats = workbook(pagedSheet("Details", 1_000_000, source,
+        field("ID", Integer::intValue).id("id").width(14),
+        fields(
+            field("Net", (Integer n) -> n % 100),
+            field("Tax", (Integer n) -> n % 8).styleWhen(n -> n % 7 == 0, warning)
+        ).width("32mm").style(amount))
+        .headerStyle(HEADER).bodyStyle(BASE)
+        .columnStyle("id", style().center()).freeze(1, 1))
+        .write(outputStream);
+}
+```
+
 ## Migration
 
 This revision removes external report templates, stylesheet parsing, schema generation and template caches. Move conditions, loops, expressions and component parameters into Java methods. Keep `Details`, `RowBlock`, `Cell`, `ExcelFormat` and direct report callbacks where useful. Only column defaults can come from INI. The workbook's native package syntax is unchanged.

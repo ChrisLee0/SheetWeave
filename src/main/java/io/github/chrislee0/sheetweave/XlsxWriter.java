@@ -6,8 +6,7 @@ import static io.github.chrislee0.sheetweave.CellXml.escape;
 
 /** Forward-only SpreadsheetML output. The destination stays open. */
 public final class XlsxWriter extends WorkbookWriter {
-    @Override int styleCount() { return styles.records.size(); }
-    private final Styles styles = new Styles();
+
 
     public XlsxWriter(OutputStream output) { super(output, ExcelFormat.XLSX); }
 
@@ -60,11 +59,12 @@ public final class XlsxWriter extends WorkbookWriter {
         }
         emit("</fills><borders count='"+styles.borders.size()+"'>");
         for (Styles.Border b : styles.borders.keySet()) {
-            if (b.edges.isEmpty()) { emit("<border/>"); continue; }
+            if (b.line.equals("none")) { emit("<border/>"); continue; }
             emit("<border>");
             for (String side : new String[]{"left","right","top","bottom"}) {
-                if (b.edges.indexOf(Character.toUpperCase(side.charAt(0)))>=0)
-                    emit("<"+side+" style='"+b.line+"'><color"+rgb(b.color)+"</"+side+">");
+                String color=b.color(Character.toUpperCase(side.charAt(0)));
+                if (color!=null)
+                    emit("<"+side+" style='"+b.line+"'><color"+rgb(color)+"</"+side+">");
                 else emit("<"+side+"/>");
             }
             emit("</border>");

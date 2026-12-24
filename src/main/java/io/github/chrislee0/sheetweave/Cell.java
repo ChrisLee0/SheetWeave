@@ -13,8 +13,38 @@ public final class Cell {
         this.columns = columns; this.rows = rows;
         return this;
     }
-    public Cell style(Style style) { attributes.putAll(style.values); return this; }
-    final Map<String,String> attributes=new LinkedHashMap<>();
+    // The common case stores one immutable reference. Extra layers are resolved per sheet.
+    private Style first;
+    private Style[] more;
+    private int count;
+    public Cell style(Style style) {
+        Objects.requireNonNull(style);
+        if (first == null) first = style;
+        else {
+            if (more == null) more = new Style[2];
+            if (count == more.length) more = Arrays.copyOf(more,count * 2);
+            more[count++] = style;
+        }
+        return this;
+    }
+    public Cell style(Style... layers) {
+        for (Style layer : layers) style(layer);
+        return this;
+    }
+
+    SheetData.Prepared apply(SheetData.Prepared base, StyleCache cache) {
+        if (first != null) base = cache.overlay(base,first);
+        for (int i=0;i<count;i++) base = cache.overlay(base,more[i]);
+        return base;
+    }
+    Map<String,String> merge(Map<String,String> base) {
+        if (first == null) return base;
+        if (base.isEmpty() && count == 0) return first.values;
+        Map<String,String> result = new HashMap<>(base);
+        result.putAll(first.values);
+        for (int i=0;i<count;i++) result.putAll(more[i].values);
+        return result;
+    }
     final String target;
     private Cell(Object value) { this(value,null); }
     private Cell(Object value,String target) { this.value=value; this.target=target; }
@@ -56,7 +86,6 @@ public final class Cell {
     public Cell unlocked() { return attribute("-excel-locked","false"); }
 
     public Cell attribute(String name,String value) {
-        attributes.put(Styles.canonicalKey(Objects.requireNonNull(name)),Objects.requireNonNull(value));
-        return this;
+        return style(Style.EMPTY.set(name,value));
     }
 }

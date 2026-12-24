@@ -7,7 +7,25 @@ import static io.github.chrislee0.sheetweave.SheetWeaveException.check;
 public final class RowBlock {
     private final RowFlow.Plan plan;
 
-    RowBlock(RowFlow.Plan plan) { this.plan=plan; }
+    private final RowFlow.Plan source;
+    private final Style body, header;
+
+    RowBlock(RowFlow.Plan plan) { this(plan,Style.EMPTY,Style.EMPTY); }
+    private RowBlock(RowFlow.Plan source, Style body, Style header) {
+        this.source=source;
+        this.body=body;
+        this.header=header;
+        plan = body == Style.EMPTY && header == Style.EMPTY ? source :
+            lane -> source.open(lane.styled(body,header));
+    }
+
+    public RowBlock style(Style... styles) { return bodyStyle(styles); }
+    public RowBlock bodyStyle(Style... styles) {
+        return new RowBlock(source,body.derive(styles),header);
+    }
+    public RowBlock headerStyle(Style... styles) {
+        return new RowBlock(source,body,header.derive(styles));
+    }
 
     public static RowBlock row(Object... cells) {
         return rows(Collections.singletonList(cells.clone()));
@@ -29,7 +47,7 @@ public final class RowBlock {
     static RowBlock table(RowBlock[] rows) {
         RowFlow.Plan body = planOf(rows);
         return new RowBlock(lane -> {
-            RowFlow.Lane grid = new RowFlow.Lane(lane.sheet,lane.offset,lane.columns);
+            RowFlow.Lane grid = lane.child(lane.offset,lane.columns);
             return RowFlow.drain(body.open(grid),grid);
         });
     }
@@ -39,13 +57,13 @@ public final class RowBlock {
     public RowBlock height(int points) {
         check(points > 0 && points <= 409, "Invalid row height");
         return new RowBlock(lane -> {
-            RowFlow.Cursor cursor = plan.open(lane);
+            RowFlow.Cursor cursor = source.open(lane);
             return line -> {
                 if (!cursor.next(line)) return false;
                 line.height(points);
                 return true;
             };
-        });
+        },body,header);
     }
 
     static <T> RowBlock each(Iterable<T> source, java.util.function.Function<? super T,RowBlock> mapper) {

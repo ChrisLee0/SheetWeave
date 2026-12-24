@@ -64,7 +64,7 @@ public class FunctionalTest {
         }
         ColumnProfile defaults = profile("A B= format=\"#,##0 \"\"kg\"\"\"\n");
         Map<String,String> props = new HashMap<>();
-        defaults.apply("Tab"," a\tb ",null,props,new HashSet<>());
+        defaults.apply("Tab","Tab"," a\tb ",null,props,new HashSet<>());
         assertEquals("#,##0 \"kg\"",props.get(Styles.FORMAT));
         assertThrows(IllegalArgumentException.class,() -> workbook(sheet("Tab",dataTable(Arrays.asList("a"),
             field(" A B ",String::length),field("a\nb",String::length))))

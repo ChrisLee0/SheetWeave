@@ -15,3 +15,8 @@ Baseline [88a4eab](https://github.com/Doc-Weave-Kit/SheetWeave/commit/88a4eaba1e
 - [ ] Interactive Excel and LibreOffice checks. Detailed component range diagnostics, unmatched-profile tracing and per-phase peak memory measurements.
 - [ ] Production JDBC unblock and deployment latency measurements with realistic cursor and network delays. The library never owns cancellation state or forces worker termination.
 - [ ] Consider configurable column visibility and sampled-width defaults in INI. Java supplies sampled widths now. Retain the narrow column-only grammar.
+
+## Streaming and style API follow-up
+
+- [x] Multi-style composition, row and table scopes, grouped and generated fields, per-ID and range styles, conditional field styling and single-side borders.
+- [x] Single-use Iterator and Stream paging, bounded style caching, logical INI section inheritance and resource counts. See [the streaming example](examples/StreamingStyleReport.java).

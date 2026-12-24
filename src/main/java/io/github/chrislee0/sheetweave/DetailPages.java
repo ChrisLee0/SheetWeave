@@ -24,6 +24,7 @@ final class DetailPages<T> implements Iterator<T> {
         int page = 1;
         do {
             Sheet sheet = book.sheet(pageName(name, page++));
+            sheet.logicalName = name;
             setup.accept(sheet);
             sheet.requireEmpty();
             count = 0;

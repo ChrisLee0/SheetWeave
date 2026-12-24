@@ -30,11 +30,47 @@ Statically import `SheetWeave.style`. The optional `derive()` returns the immuta
 | `row(values...)`, `cell(value).span(cols, rows)` | One physical row. A span reserves occupied coordinates. A merged cell's border is drawn on the perimeter. Use `row(...).height(points)` for 1–409 pt. |
 | `table(...)`, `fragment(...)`, `each(source, x -> row(...))`, `when(show, () -> row(...))` | A table has a local span grid. A fragment shares the current grid. Each advances lazily. A false branch never calls its supplier. Declare widths before the sheet begins. |
 | `RowBlock.horizontal(gap, RowBlock.lane(width, blocks...), ...)` | One physical row per active lane, with the tallest requested row height. Gap and lane width count columns. |
-| `dataTable(source, field(...), ...)` | Fixed schema and typed functions. Accepts Iterable or a single-use Iterator. Header plus body without automatic splitting. Return a Cell for per-value overrides. |
+| `dataTable(source, field(...), ...)` | Fixed schema and typed functions. Accepts Iterable, Iterator or Stream. Header plus body without automatic splitting. Return a Cell for per-value overrides. |
 | `pagedSheet(name, rowsPerSheet, iterable, fields...)` | Reuses one iterator. Appends a page suffix and repeats setup. No trailing blank sheet at an exact boundary. Empty input writes a header. |
 | `Details.create()` | Fluent alternative for bands, borders, dropdowns and header colors. `export` and `book.details` paginate. `sheet.details` stays on the current sheet. |
 
 Use unique `field(...).id("owner")` for stable identity. A field width uses displayed characters. `autoWidth(sampleRows,min,max)` estimates from the header and first values before output. It counts non-Latin code units approximately and ignores number-format rendering. At most 10,000 sampled rows and 250,000 sampled cells per table. Sampling opens the source during layout and retains extracted values, so return stable values. Fixed layouts open on demand. Use `sheet(...).width("owner",35)` for ID overrides or `.widths(1,4,18)` for a physical range. Explicit physical widths must agree across tables. Direct `Sheet.widthPixels` and `widthRaw` use pixels and file units. Character widths round up under Calibri 11 at 96 dpi, subject to the Excel raw limit of 255.
+
+## Stream styled tables
+
+Pass an open `Iterable<T>`, `Iterator<T>` or Java 8 `Stream<T>` to `pagedSheet`. The example uses the constants above and a caller-owned OutputStream. `write(outputStream)` defaults to STREAMING. The writer consumes records once and repeats the header after the data row limit. Use `dataTable` for one sheet. See [StreamingStyleReport.java](../examples/StreamingStyleReport.java) for generated month columns and both encoders.
+
+```java
+Style warning = style().bold().color("#AF2031");
+Style amount = compose(style().decimal(2), style().right());
+try (java.util.stream.Stream<Integer> source =
+         java.util.stream.IntStream.range(0, 1_000_001).boxed()) {
+    ExportStats stats = workbook(pagedSheet("Details", 1_000_000, source,
+        field("ID", Integer::intValue).id("id").width(14),
+        fields(
+            field("Net", (Integer n) -> n % 100),
+            field("Tax", (Integer n) -> n % 8).styleWhen(n -> n % 7 == 0, warning)
+        ).width("32mm").style(amount))
+        .headerStyle(HEADER).bodyStyle(BASE)
+        .columnStyle("id", style().center()).freeze(1, 1))
+        .write(outputStream);
+}
+```
+
+### Source and destination ownership
+
+- Fixed layouts pull rows on demand. Auto widths retain a bounded sample. Iterators and streams are single use. Close your source, database cursor and destination after the write, including on failure. Keep a MyBatis Cursor and its session open for the whole write.
+- Direct output can be partial after failure or cancellation. Use `write(path)` for staged publication. Avoid `build()`, MEMORY, collecting a list or sorting an entire source for large exports. JDBC buffers and stateful stream operations can still retain input.
+- `ExportStats` also reports `fonts`, `fills`, `borders` and `numberFormats`. The first three include built-ins. The last counts custom formats only. Rows include headings.
+
+### Style scopes and ordering
+
+- `compose(a,b)`, `a.derive(b,c)` and `cell(value).style(a,b)` overlay properties from left to right, including explicit false. Use `row(...).style(a,b)` or `table(...).bodyStyle(a)` for defaults. Inline cells win. Use `row(...).style(HEADER)` for a manual heading. `headerStyle` targets generated detail headers.
+- `fields(a,b).width(18).style(BASE,MONEY).headerStyle(HEADER)` supplies defaults. Individual fixed and sampled widths win. Generate columns with `fields(months, m -> field(m.getName(), (Order r) -> r.amount(m)))`. Column metadata expands once. Empty groups are allowed if the final table has columns.
+- `columnStyle(3,14,MONEY)` uses a one-based inclusive physical range and also applies to ordinary functional rows. `columnStyle(ids("start","end"), DATE)` matches exact detail field IDs. Unmatched IDs have no effect. A manual row style overrides the physical range.
+- Detail body precedence runs from INI through workbook theme, sheet and block body defaults, group, physical range, field ID, individual field, band colors, dynamic rules and inline cell. Headings resolve separately from default bold through sheet, block, group, field and inline settings.
+- `styleWhen(predicate, a,b)` and `styleBy(record -> ...)` run in declaration order during export. A null selection keeps existing styles. Sampling never repeats a callback. Return reusable constants. For rules that recalculate after spreadsheet edits use `conditionalFormat`.
+- Both Field and Style offer `date()`, `dateTime()`, `decimal(2)` and `percent(1)`. Style also offers `indent(2)`, `top()`, `verticalCenter()`, `bottom()`, `borderBottom("#17365D")` and the other three sides. Side colors override a general border color.
 
 ## INI defaults
 
@@ -53,7 +89,7 @@ Load UTF-8 paths with `columnProfiles(ColumnProfile.load("global.ini"), ColumnPr
 
 Header keys match the entire title after Locale.ROOT case folding and whitespace collapse, including tabs and newlines. Use `ColumnProfile.load(path, ColumnProfile.Whitespace.REMOVE)` to remove whitespace entirely. The visible header stays intact. A matching rule cannot bind two indistinguishable headers. Unused rules are fine. Sheet names are case insensitive. Exact @IDs override title properties in the same section. The physical page name includes any page suffix.
 
-Each property resolves in order, with later settings winning. Within one profile global precedes sheet, then the next file overlays both. Java theme, field and inline cell follow, including explicit false, General format and auto width. A Java sheet range suppresses INI width. Java ID width overrides a field width. Width affects the physical column. Body alignment, bold, wrapping and Excel formats leave headings unchanged. A display code does not parse a string into a date.
+Each property resolves in order, with later settings winning. Within each profile, apply [global], then the logical sheet name such as [Details], then the physical page such as [Details 2]. Later files overlay earlier files. **Migration** — paged sheets now inherit logical defaults. Set explicit page overrides where needed. Java theme, field and inline cell follow, including explicit false, General format and auto width. A Java sheet range suppresses INI width. Java ID width overrides a field width. Width affects the physical column. Body alignment, bold, wrapping and Excel formats leave headings unchanged. A display code does not parse a string into a date.
 
 ## Typed output and rules
 

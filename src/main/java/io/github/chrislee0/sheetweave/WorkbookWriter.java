@@ -24,7 +24,7 @@ public abstract class WorkbookWriter implements Closeable {
     Consumer<ExportStats> progress;
     final long startedAt = System.nanoTime();
     long rowCount, cellCount, bytes, lastProgress;
-    abstract int styleCount();
+    final Styles styles = new Styles();
 
     final void checkpoint() { if (cancellation != null) cancellation.run(); }
 

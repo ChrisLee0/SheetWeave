@@ -50,9 +50,9 @@ final class XlsbStyles {
         for (Styles.Border b : styles.borders.keySet()) {
             body.u8(0);
             for (int i=0;i<5;i++) { // top, bottom, left, right, diagonal
-                boolean visible=i<4 && b.edges.indexOf(BORDER_ORDER.charAt(i))>=0;
-                body.u16(visible ? LINES.indexOf(b.line) : 0);
-                color(body,visible ? b.color : null);
+                String color=i<4 ? b.color(BORDER_ORDER.charAt(i)) : null;
+                body.u16(color!=null ? LINES.indexOf(b.line) : 0);
+                color(body,color);
             }
             out.record(0x2e,body);
             if (out.size()>=32768) out.flush(output);

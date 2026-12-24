@@ -56,10 +56,13 @@ public final class ColumnProfile {
         return SPACE.matcher(title).replaceAll(mode == Whitespace.REMOVE ? "" : " ").trim().toLowerCase(Locale.ROOT);
     }
 
-    void apply(String sheet, String title, String id, Map<String,String> result, Set<String> matched) {
+    void apply(String logical, String sheet, String title, String id, Map<String,String> result, Set<String> matched) {
         String key = normalize(title);
         boolean found = false;
-        for (String section : new String[]{"global", sheet.toLowerCase(Locale.ROOT)}) {
+        String logicalKey = logical.toLowerCase(Locale.ROOT);
+        String[] scopes = logical.equals(sheet) ? new String[]{"global",logicalKey}
+            : new String[]{"global",logicalKey,sheet.toLowerCase(Locale.ROOT)};
+        for (String section : scopes) {
             Map<String,Map<String,String>> rules = sections.get(section);
             if (rules == null) continue;
             if (!key.startsWith("@") && rules.containsKey(key)) {
